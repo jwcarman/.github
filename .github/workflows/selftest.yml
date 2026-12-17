@@ -120,3 +120,71 @@ jobs:
       contents: read
       security-events: write
       id-token: write
+
+  # Mutation testing, full and incremental: two full runs of the multi-module fixture against a
+  # history branch of their own. The first starts with no history and must create the branch; the
+  # second must restore that history. The empty module has no tests and must not fail its run.
+  mutation-first:
+    if: github.event_name != 'pull_request'
+    uses: ./.github/workflows/mutation.yml
+    permissions:
+      contents: write
+    with:
+      working-directory: fixtures/multi
+      mode: full
+      history-branch: pitest-history-selftest-${{ github.run_id }}
+
+  mutation-second:
+    needs: mutation-first
+    uses: ./.github/workflows/mutation.yml
+    permissions:
+      contents: write
+    with:
+      working-directory: fixtures/multi
+      mode: full
+      history-branch: pitest-history-selftest-${{ github.run_id }}
+
+  mutation-history:
+    needs: [mutation-first, mutation-second]
+    if: always() && needs.mutation-first.result != 'skipped'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+    - name: Checkout Code
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+    - name: Check the history was created, then reused
+      env:
+        BRANCH: pitest-history-selftest-${{ github.run_id }}
+        FIRST: ${{ needs.mutation-first.result }}
+        SECOND: ${{ needs.mutation-second.result }}
+        FIRST_RESTORED: ${{ needs.mutation-first.outputs.history-restored }}
+        SECOND_RESTORED: ${{ needs.mutation-second.outputs.history-restored }}
+      run: |
+        echo "runs: $FIRST, $SECOND; history restored: $FIRST_RESTORED, $SECOND_RESTORED"
+        [ "$FIRST" = success ] && [ "$SECOND" = success ]
+        [ "$FIRST_RESTORED" = false ] && [ "$SECOND_RESTORED" = true ]
+        git fetch --depth 1 origin "$BRANCH"
+        files=$(git ls-tree -r --name-only FETCH_HEAD)
+        echo "$files"
+        grep -qx 'org.jwcarman.fixture/fixture-alpha.txt' <<< "$files"
+        grep -qx 'org.jwcarman.fixture/fixture-beta.txt' <<< "$files"
+
+    - name: Delete this run's history branch
+      if: always()
+      env:
+        BRANCH: pitest-history-selftest-${{ github.run_id }}
+      run: git push origin --delete "$BRANCH" || true
+
+  # On a pull request: mutate only what it changed, and report on the PR.
+  mutation-changes:
+    uses: ./.github/workflows/mutation.yml
+    permissions:
+      contents: read
+      checks: write
+      pull-requests: write
+      issues: write
+    with:
+      working-directory: fixtures/multi
+      mode: changes

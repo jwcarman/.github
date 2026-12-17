@@ -9,6 +9,7 @@
     <modules>
         <module>alpha</module>
         <module>beta</module>
+        <module>empty</module>
     </modules>
     <properties>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
@@ -17,6 +18,7 @@
         <compiler.plugin.version>3.16.0</compiler.plugin.version>
         <surefire.plugin.version>3.5.6</surefire.plugin.version>
         <jacoco.plugin.version>0.8.16</jacoco.plugin.version>
+        <pitest.history.dir>${user.home}/.pitest-history</pitest.history.dir>
     </properties>
     <dependencies>
         <dependency>
@@ -38,6 +40,49 @@
                     <groupId>org.apache.maven.plugins</groupId>
                     <artifactId>maven-surefire-plugin</artifactId>
                     <version>${surefire.plugin.version}</version>
+                </plugin>
+                <!-- Mutation testing as oss-parent configures it: Arcmutate history and git -->
+                <plugin>
+                    <groupId>org.pitest</groupId>
+                    <artifactId>pitest-maven</artifactId>
+                    <version>1.31.0</version>
+                    <dependencies>
+                        <dependency>
+                            <groupId>org.pitest</groupId>
+                            <artifactId>pitest-junit5-plugin</artifactId>
+                            <version>1.2.3</version>
+                        </dependency>
+                        <dependency>
+                            <groupId>com.arcmutate</groupId>
+                            <artifactId>base</artifactId>
+                            <version>1.7.3</version>
+                        </dependency>
+                        <dependency>
+                            <groupId>com.arcmutate</groupId>
+                            <artifactId>pitest-git-plugin</artifactId>
+                            <version>2.4.1</version>
+                        </dependency>
+                    </dependencies>
+                    <configuration>
+                        <targetClasses>
+                            <param>${project.groupId}.*</param>
+                        </targetClasses>
+                        <targetTests>
+                            <param>${project.groupId}.*</param>
+                        </targetTests>
+                        <timestampedReports>false</timestampedReports>
+                        <failWhenNoMutations>false</failWhenNoMutations>
+                        <features>
+                            <feature>+arcmutate_history</feature>
+                        </features>
+                        <historyInputFile>${pitest.history.dir}/${project.groupId}/${project.artifactId}.txt</historyInputFile>
+                        <historyOutputFile>${pitest.history.dir}/${project.groupId}/${project.artifactId}.txt</historyOutputFile>
+                    </configuration>
+                </plugin>
+                <plugin>
+                    <groupId>com.arcmutate</groupId>
+                    <artifactId>pitest-github-maven-plugin</artifactId>
+                    <version>2.4.1</version>
                 </plugin>
             </plugins>
         </pluginManagement>
