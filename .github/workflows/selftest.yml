@@ -127,8 +127,12 @@ jobs:
   mutation-first:
     if: github.event_name != 'pull_request'
     uses: ./.github/workflows/mutation.yml
+    # a called workflow gets no more than its caller grants, for every job in it, even skipped ones
     permissions:
       contents: write
+      checks: write
+      pull-requests: write
+      issues: write
     with:
       working-directory: fixtures/multi
       mode: full
@@ -137,8 +141,12 @@ jobs:
   mutation-second:
     needs: mutation-first
     uses: ./.github/workflows/mutation.yml
+    # a called workflow gets no more than its caller grants, for every job in it, even skipped ones
     permissions:
       contents: write
+      checks: write
+      pull-requests: write
+      issues: write
     with:
       working-directory: fixtures/multi
       mode: full
@@ -180,8 +188,9 @@ jobs:
   # On a pull request: mutate only what it changed, and report on the PR.
   mutation-changes:
     uses: ./.github/workflows/mutation.yml
+    # a called workflow gets no more than its caller grants, for every job in it, even skipped ones
     permissions:
-      contents: read
+      contents: write
       checks: write
       pull-requests: write
       issues: write
