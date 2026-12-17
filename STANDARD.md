@@ -476,25 +476,6 @@ an agent needs to use the library correctly.
 [ -f context7.json ] || exit 1
 ```
 
-## library-skill
-
-**What:** `skills/<lib>/SKILL.md`, the Claude Code skill the library ships for the agents that
-use it.
-
-**Why:** an agent using the library gets its setup, idioms and traps without reading every
-page of the docs.
-
-**Layer:** skill (written with the `library-skill` skill).
-
-**Fix:** run the `library-skill` skill.
-
-**Check:**
-
-```sh
-# either layout: a bare skill, or a Claude Code plugin (plugins/<lib>/ with plugin.json)
-compgen -G 'skills/*/SKILL.md' >/dev/null || compgen -G 'plugins/*/skills/*/SKILL.md' >/dev/null || exit 1
-```
-
 ## docs-site
 
 **What:** an MkDocs Material site (`mkdocs.yml`, `docs/`) at `https://jwcarman.org/<lib>/`
