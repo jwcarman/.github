@@ -68,7 +68,21 @@ jobs:
     defaults:
       run:
         working-directory: ${{ inputs.working-directory }}
+    outputs:
+      suffix: ${{ steps.names.outputs.suffix }}
     steps:
+      # Artifact names are per workflow run: a caller that publishes from several directories in
+      # one run (the self-test does) needs a name per directory, or the jobs read each other's files.
+      - name: Name this publish's artifacts
+        id: names
+        working-directory: .
+        env:
+          DIR: ${{ inputs.working-directory }}
+        run: |
+          suffix=""
+          [ "$DIR" = "." ] || suffix="-$(tr -c 'A-Za-z0-9\n' '-' <<< "$DIR")"
+          echo "suffix=$suffix" >> "$GITHUB_OUTPUT"
+
       # The tag becomes the Maven version and part of release asset names; accept only a plain
       # semantic version, before anything is built or deployed.
       - name: Validate the tag
@@ -198,7 +212,7 @@ jobs:
       - name: Upload the signed release files
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: release-files
+          name: release-files${{ steps.names.outputs.suffix }}
           path: release-files/
           if-no-files-found: error
           retention-days: 7
@@ -216,16 +230,28 @@ jobs:
       - name: Download the signed release files
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: release-files
+          name: release-files${{ needs.publish.outputs.suffix }}
           path: release-files
 
       # With only subject-path (no sbom-path and no predicate inputs), actions/attest runs in
       # provenance mode: the predicate is SLSA build provenance v1 (https://slsa.dev/provenance/v1).
-      - name: Attest build provenance for the jars
+      # The subjects are what Central serves as the artifact itself: jars, and the POM of a module
+      # that has no jar (a parent or a BOM). Not the signatures or the SBOMs.
+      - name: Gather the attestation subjects
+        run: |
+          mkdir -p subjects
+          find release-files -maxdepth 1 -type f \( -name '*.jar' -o -name '*.pom' \) -exec cp {} subjects/ \;
+          if [ -z "$(ls -A subjects)" ]; then
+            echo "::error::no jars or POMs to attest"
+            exit 1
+          fi
+          ls subjects
+
+      - name: Attest build provenance for the release files
         id: attest
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
-          subject-path: release-files/*.jar
+          subject-path: subjects/*
 
       # OpenSSF Scorecard's Signed-Releases check counts a release asset ending in .intoto.jsonl
       # as provenance, so the bundle goes on the release under that name.
@@ -240,7 +266,7 @@ jobs:
       - name: Upload the provenance bundle
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: provenance
+          name: provenance${{ needs.publish.outputs.suffix }}
           path: provenance/
           if-no-files-found: error
           retention-days: 7
@@ -260,13 +286,13 @@ jobs:
       - name: Download the signed release files
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: release-files
+          name: release-files${{ needs.publish.outputs.suffix }}
           path: release-files
 
       - name: Download the provenance bundle
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: provenance
+          name: provenance${{ needs.publish.outputs.suffix }}
           path: release-files
 
       - name: Attach the jars, the SBOMs, their signatures and the provenance to the release
