@@ -86,17 +86,34 @@ template.
 **Why:** structured reports save a round trip, and the security warning on the bug form keeps
 vulnerabilities out of public issues.
 
-**Layer:** github-defaults. A repo with any file in its own `.github/ISSUE_TEMPLATE/` inherits
-none of the default forms, so libraries don't keep their own.
+**Layer:** github-defaults. GitHub inherits the default forms only when the repo has no
+`.github/ISSUE_TEMPLATE/` folder at all; it does not merge file by file. So a library either has
+no folder, or keeps the whole folder: its project-specific forms plus copies of the defaults it
+still wants and of `config.yml` (which turns off blank issues and links Discussions and security
+reporting).
 
-**Fix:** delete `.github/ISSUE_TEMPLATE/` and `.github/pull_request_template.md`, unless they
-carry project-specific questions.
+**Fix:** delete `.github/ISSUE_TEMPLATE/` and `.github/pull_request_template.md` when they only
+restate the defaults. When a form carries project-specific questions (migratory's bug report
+asks which database), keep the folder, with `config.yml` copied from the defaults; the same goes
+for a PR template with project-specific checklist items.
 
 **Check:**
 
 ```sh
-[ -d .github/ISSUE_TEMPLATE ] && exit 2
-[ -f .github/pull_request_template.md ] && exit 2
+# a kept PR template must say something the default doesn't
+if [ -f .github/pull_request_template.md ]; then
+  canonical .github/pull_request_template.md 2>/dev/null | cmp -s - .github/pull_request_template.md && exit 2
+fi
+if [ -d .github/ISSUE_TEMPLATE ]; then
+  canonical .github/ISSUE_TEMPLATE/config.yml > /tmp/oss-std-config.$$ 2>/dev/null || exit 2
+  cmp -s .github/ISSUE_TEMPLATE/config.yml /tmp/oss-std-config.$$ || { rm -f /tmp/oss-std-config.$$; exit 2; }
+  rm -f /tmp/oss-std-config.$$
+  # a kept folder must hold something of its own
+  for f in .github/ISSUE_TEMPLATE/*; do
+    canonical "$f" 2>/dev/null | cmp -s - "$f" || exit 0
+  done
+  exit 2
+fi
 [ "$(owner)" = jwcarman ] && exit 4
 exit 1
 ```
@@ -147,6 +164,11 @@ sed -n '/<parent>/,/<\/parent>/p' pom.xml | grep -q '<artifactId>oss-parent</art
 documents why not), secretless SonarQube Cloud analysis that skips cleanly on forks and
 Dependabot. Branch protection requires the single check `build / build`.
 
+A library can keep a local job beside the shared one (a Spring Boot "latest" matrix, say). If
+the shared job `needs:` it, a failed local job leaves `build / build` pending rather than failed,
+which blocks the merge without saying why: let the local job report its own required check
+instead.
+
 **Layer:** reusable-workflow.
 
 **Fix:** copy the skill's `templates/maven.yml`.
@@ -168,6 +190,15 @@ exit 1
 provenance attached to every GitHub release.
 
 **Layer:** reusable-workflow.
+
+**Lands with oss-parent.** The shared publish collects each module's `*-cyclonedx.json`, the name
+oss-parent's `release` profile gives the SBOM; a library's own older CycloneDX setup (writing
+`target/bom.json`) fails with "no release files found". Switch both items in one change.
+
+**Modules that aren't published** (examples, benchmarks, test fixtures): there is no workflow
+input to exclude them. The module sets `<skipPublishing>true</skipPublishing>` (the Central
+publishing plugin honours it) and `<cyclonedx.skip>true</cyclonedx.skip>` in its own
+`<properties>`, so it neither deploys nor leaves an SBOM for the release files to pick up.
 
 **Fix:** copy the skill's `templates/maven-publish.yml`; the repo needs the secrets
 `CENTRAL_TOKEN_USERNAME`, `CENTRAL_TOKEN_PASSWORD`, `GPG_SIGNING_KEY` and
@@ -245,7 +276,9 @@ exit 1
 
 **Layer:** reusable-workflow.
 
-**Fix:** copy the skill's `templates/codeql.yml`.
+**Fix:** copy the skill's `templates/codeql.yml`. Delete a `.github/codeql/codeql-config.yml`
+whose only setting is `paths-ignore: '**/src/test/**'`: that is the shared workflow's default
+(`paths-ignore` input).
 
 **Check:**
 
@@ -357,8 +390,8 @@ for w in .github/workflows/*.y*ml; do grep -q '^permissions:' "$w" || exit 2; do
 ## readme-badges
 
 **What:** the README opens with the badge block: CI, license, Java version, Maven Central,
-javadoc, the five SonarQube Cloud badges, OpenSSF Scorecard and the mutation score (one per
-module in a multi-module library).
+javadoc, the five SonarQube Cloud badges, OpenSSF Scorecard, and (once the mutation workflow
+ships) the mutation score, one per module in a multi-module library.
 
 **Why:** a visitor sees the project's health at a glance.
 
@@ -371,10 +404,11 @@ module in a multi-module library).
 ```sh
 [ -f README.md ] || exit 1
 n=0
-for p in 'actions/workflows' 'maven-central' 'sonarcloud.io' 'scorecard' 'stryker-mutator'; do
+# the mutation badge joins this list when the mutation workflow ships
+for p in 'actions/workflows' 'maven-central' 'sonarcloud.io' 'scorecard'; do
   grep -q "$p" README.md && n=$((n + 1))
 done
-[ "$n" = 5 ] && exit 0
+[ "$n" = 4 ] && exit 0
 [ "$n" = 0 ] && exit 1
 exit 2
 ```
@@ -445,7 +479,8 @@ page of the docs.
 **Check:**
 
 ```sh
-ls skills/*/SKILL.md >/dev/null 2>&1 || exit 1
+# either layout: a bare skill, or a Claude Code plugin (plugins/<lib>/ with plugin.json)
+compgen -G 'skills/*/SKILL.md' >/dev/null || compgen -G 'plugins/*/skills/*/SKILL.md' >/dev/null || exit 1
 ```
 
 ## docs-site
@@ -563,7 +598,8 @@ who).
 **Check:**
 
 ```sh
-ls .github/workflows/*fuzz*.y*ml .github/workflows/cflite*.y*ml >/dev/null 2>&1 && exit 0
+compgen -G '.github/workflows/*fuzz*.y*ml' >/dev/null && exit 0
+compgen -G '.github/workflows/cflite*.y*ml' >/dev/null && exit 0
 exit 3
 ```
 
