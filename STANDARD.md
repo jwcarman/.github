@@ -33,7 +33,7 @@ The standard is delivered in three layers:
 
 ## How the checks work
 
-Each item has a **Check**: a POSIX shell snippet the `oss-repo-standard` audit script runs from
+Each item has a **Check**: a bash snippet the `oss-repo-standard` audit script runs from
 the library's root directory. Its exit status is the item's status:
 
 | Exit | Status |
@@ -257,16 +257,19 @@ exit 1
 
 ## mutation-workflow
 
-**What:** `.github/workflows/mutation.yml` calls the shared, incremental `mutation.yml` for
-every published module, on pushes to main.
+**What:** `.github/workflows/mutation.yml` calls the shared `mutation.yml`: PIT with Arcmutate,
+mutating only the changed code on pull requests and running in full on a schedule, with a
+mutation-score badge per published module.
 
-**Why:** coverage says a line ran; mutation testing says a test would notice it changing. The
-history on the `pitest-history` branch keeps runs incremental instead of hours long.
+**Why:** coverage says a line ran; mutation testing says a test would notice it changing.
+Incremental runs keep it from taking hours.
 
-**Layer:** reusable-workflow (with the oss-parent `pitest` profile).
+**Layer:** reusable-workflow (with oss-parent's `pitest-maven` configuration).
 
-**Fix:** copy the skill's `templates/mutation.yml`, list the modules, and add the
-`STRYKER_DASHBOARD_API_KEY` secret for the badge.
+**Status:** pending. The shared workflow is built once the Arcmutate open-source licences arrive;
+until then the audit reports this item and the skill does not apply it.
+
+**Fix:** copy the skill's `templates/mutation.yml` (once it exists).
 
 **Check:**
 
