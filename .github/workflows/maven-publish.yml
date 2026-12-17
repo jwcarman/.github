@@ -194,8 +194,8 @@ jobs:
             find "$GITHUB_WORKSPACE/release-files" -type f -printf '- %f\n' | sort
           } >> "$GITHUB_STEP_SUMMARY"
 
+      # Uploaded in a dry run too, so the self-test exercises provenance.
       - name: Upload the signed release files
-        if: ${{ !inputs.dry-run }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-files
@@ -203,9 +203,9 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  # Runs in a dry run too (attesting the dry run's files), so the self-test covers it.
   provenance:
     needs: publish
-    if: ${{ !inputs.dry-run }}
     runs-on: ubuntu-latest
     permissions:
       # request a GitHub OIDC token to sign the attestation through Sigstore
