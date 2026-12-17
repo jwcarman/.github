@@ -1,0 +1,260 @@
+#
+# Copyright © 2026 James Carman
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+#
+
+# Publishes a GitHub release to Maven Central, then attaches the signed jars, their CycloneDX
+# SBOMs and their build provenance to that release. The release profile GPG-signs the jars and
+# SBOMs for Central; the same .asc files and a SLSA build provenance attestation
+# (<repository>-<version>.intoto.jsonl, a Sigstore bundle) go on the GitHub release so anyone can
+# verify what was built, by which workflow, from which commit. The attestation is also stored in
+# GitHub's attestation store, where `gh attestation verify` finds it.
+#
+# A library calls it on `release: created`, passing the release's tag and its secrets.
+name: Publish to Maven Central
+
+on:
+  workflow_call:
+    inputs:
+      tag:
+        description: 'The release tag, a bare MAJOR.MINOR.PATCH version'
+        type: string
+        required: true
+      java-version:
+        description: 'The JDK to build and test with'
+        type: string
+        default: '25'
+      setup-command:
+        description: 'A shell command run before the tests, such as installing a test dependency'
+        type: string
+        default: ''
+      working-directory:
+        description: 'Where the Maven project is, relative to the repository root'
+        type: string
+        default: '.'
+      dry-run:
+        description: 'Build and collect the release files without deploying or attaching them'
+        type: boolean
+        default: false
+    secrets:
+      CENTRAL_TOKEN_USERNAME:
+        required: false
+      CENTRAL_TOKEN_PASSWORD:
+        required: false
+      GPG_SIGNING_KEY:
+        required: false
+      GPG_SIGNING_KEY_PASSWORD:
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    defaults:
+      run:
+        working-directory: ${{ inputs.working-directory }}
+    steps:
+      # The tag becomes the Maven version and part of release asset names; accept only a plain
+      # semantic version, before anything is built or deployed.
+      - name: Validate the tag
+        working-directory: .
+        env:
+          RELEASE_TAG: ${{ inputs.tag }}
+        run: |
+          grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' <<< "$RELEASE_TAG" || { echo "::error::not a release version: '$RELEASE_TAG'"; exit 1; }
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      # A release is cut from main only. main is protected (PR + green build), so this is what
+      # makes that protection reach Maven Central: a tag on any other commit stops here. A dry run
+      # skips it, so the self-test can run on pull requests.
+      - name: Require the tagged commit to be on main
+        if: ${{ !inputs.dry-run }}
+        run: |
+          git fetch --no-tags origin main
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+            echo "::error::$GITHUB_SHA is not on main; releases are cut from main only"
+            exit 1
+          fi
+
+      # Java only: no Central credentials and no signing key yet. Those are set up after the
+      # tests, so the tests (and any third-party test containers) never run on a runner that holds
+      # them.
+      - name: Set up Java
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          java-version: ${{ inputs.java-version }}
+          distribution: 'liberica'
+          cache: maven
+
+      # The tag is passed through env rather than interpolated into the script, so a tag holding
+      # shell metacharacters cannot inject commands (it is validated above too).
+      - name: Set version
+        env:
+          RELEASE_TAG: ${{ inputs.tag }}
+        run: ./mvnw -B versions:set -DnewVersion="$RELEASE_TAG" -DgenerateBackupPoms=false
+
+      - name: Set up the build environment
+        if: inputs.setup-command != ''
+        env:
+          SETUP_COMMAND: ${{ inputs.setup-command }}
+        run: bash -c "$SETUP_COMMAND"
+
+      # The full test suite, as CI runs it, on exactly what is published: this checkout, at the
+      # release version. No secret is in this step's environment.
+      - name: Test
+        run: ./mvnw -B -Pci clean verify
+
+      # Only now: Central credentials (settings.xml, filled from env in the publish step) and the
+      # GPG signing key (imported into the runner's keyring).
+      - name: Set up Maven Central Repository
+        if: ${{ !inputs.dry-run }}
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          java-version: ${{ inputs.java-version }}
+          distribution: 'liberica'
+          server-id: central
+          server-username: MAVEN_USERNAME
+          server-password: MAVEN_PASSWORD
+          gpg-private-key: ${{ secrets.GPG_SIGNING_KEY }}
+          gpg-passphrase-env-var: MAVEN_GPG_PASSPHRASE
+
+      # -DskipTests: the Test step already ran every test on this same checkout, so no test runs
+      # while the credentials and the signing key are present.
+      - name: Publish package
+        if: ${{ !inputs.dry-run }}
+        run: ./mvnw -P release --batch-mode clean deploy -DskipTests
+        env:
+          MAVEN_USERNAME: ${{ secrets.CENTRAL_TOKEN_USERNAME }}
+          MAVEN_PASSWORD: ${{ secrets.CENTRAL_TOKEN_PASSWORD }}
+          MAVEN_GPG_PASSPHRASE: ${{ secrets.GPG_SIGNING_KEY_PASSWORD }}
+
+      - name: Build the release files without deploying (dry run)
+        if: ${{ inputs.dry-run }}
+        run: ./mvnw -P release --batch-mode clean verify -DskipTests -Dgpg.skip
+
+      # The jars, each module's CycloneDX SBOM, and the GPG signatures the release profile made
+      # for them, from a single-module (target/) or multi-module (<module>/target/) layout. Only
+      # the jars are subjects of the provenance attestation; the SBOMs ride along as assets.
+      - name: Collect the signed release files
+        env:
+          DRY_RUN: ${{ inputs.dry-run }}
+        run: |
+          mkdir -p "$GITHUB_WORKSPACE/release-files"
+          files=$(find . -maxdepth 3 -path '*/target/*' -type f \( -name '*.jar' -o -name '*-cyclonedx.json' \))
+          jars=$(grep -c '\.jar$' <<< "$files" || true)
+          sboms=$(grep -c -- '-cyclonedx\.json$' <<< "$files" || true)
+          if [ "$jars" = 0 ] || [ "$sboms" = 0 ]; then
+            echo "::error::no release files found (jars: $jars, SBOMs: $sboms)"
+            exit 1
+          fi
+          while IFS= read -r f; do
+            cp "$f" "$GITHUB_WORKSPACE/release-files/"
+            if [ "$DRY_RUN" != "true" ]; then
+              [ -f "$f.asc" ] || { echo "::error::$f is not signed"; exit 1; }
+              cp "$f.asc" "$GITHUB_WORKSPACE/release-files/"
+            fi
+          done <<< "$files"
+          {
+            echo "### Release files"
+            echo
+            find "$GITHUB_WORKSPACE/release-files" -type f -printf '- %f\n' | sort
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload the signed release files
+        if: ${{ !inputs.dry-run }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-files
+          path: release-files/
+          if-no-files-found: error
+          retention-days: 7
+
+  provenance:
+    needs: publish
+    if: ${{ !inputs.dry-run }}
+    runs-on: ubuntu-latest
+    permissions:
+      # request a GitHub OIDC token to sign the attestation through Sigstore
+      id-token: write
+      # store the attestation in GitHub's attestation store
+      attestations: write
+    steps:
+      - name: Download the signed release files
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-files
+          path: release-files
+
+      # With only subject-path (no sbom-path and no predicate inputs), actions/attest runs in
+      # provenance mode: the predicate is SLSA build provenance v1 (https://slsa.dev/provenance/v1).
+      - name: Attest build provenance for the jars
+        id: attest
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: release-files/*.jar
+
+      # OpenSSF Scorecard's Signed-Releases check counts a release asset ending in .intoto.jsonl
+      # as provenance, so the bundle goes on the release under that name.
+      - name: Name the provenance bundle for the release
+        env:
+          BUNDLE: ${{ steps.attest.outputs.bundle-path }}
+          RELEASE_TAG: ${{ inputs.tag }}
+        run: |
+          mkdir -p provenance
+          cp "$BUNDLE" "provenance/${GITHUB_REPOSITORY#*/}-$RELEASE_TAG.intoto.jsonl"
+
+      - name: Upload the provenance bundle
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: provenance
+          path: provenance/
+          if-no-files-found: error
+          retention-days: 7
+
+  # Central publishes automatically in the publish job, before this runs: if provenance or attach
+  # fails, the release is on Central but GitHub has no assets, so rerun those two jobs by hand.
+  attach:
+    needs:
+      - publish
+      - provenance
+    if: ${{ !inputs.dry-run }}
+    runs-on: ubuntu-latest
+    permissions:
+      # attach the signed jars, the SBOMs and the provenance to the release
+      contents: write
+    steps:
+      - name: Download the signed release files
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-files
+          path: release-files
+
+      - name: Download the provenance bundle
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: provenance
+          path: release-files
+
+      - name: Attach the jars, the SBOMs, their signatures and the provenance to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.tag }}
+        run: gh release upload "$RELEASE_TAG" release-files/* --repo "$GITHUB_REPOSITORY" --clobber
