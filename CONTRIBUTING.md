@@ -42,7 +42,7 @@ You need the JDK the README names. The Maven wrapper brings its own Maven.
 ./mvnw -Pci clean verify     # what CI runs: adds JaCoCo coverage, license headers,
                              # dependency analysis and enforcer rules
 ./mvnw spotless:apply        # fix formatting (google-java-format)
-./mvnw -Plicense license:format   # add missing license headers
+./mvnw license:format        # add missing license headers
 ```
 
 Mutation testing (PIT) runs in CI on every push to `main`. To run it locally:

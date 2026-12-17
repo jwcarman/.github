@@ -1,12 +1,24 @@
 # The jwcarman OSS repo standard
 
 What every one of James Carman's open-source Java libraries has, why, and how to check it. It
-covers the libraries the `jwcarman` account owns and publishes to Maven Central under
-`org.jwcarman`.
+covers the libraries the `jwcarman` account owns and publishes to Maven Central: accent,
+bolt-spring-boot, bulla, codec, continuum, jpa-utils, methodical, migratory, mimeo, nessy, occlude,
+odyssey, specular, substrate, who, and oss-parent itself. The Callibrity repositories (mocapi,
+ripcurl) are out of scope.
 
 Where this came from: the standard was extracted from Bulla (jwcarman/bulla), the best-structured of
-the libraries, plus Specular's mutation testing and who/migratory's CodeQL. The design and the
-plan that built it are in [`docs/`](docs/).
+the libraries, plus Specular's mutation testing and who/migratory's CodeQL, and it absorbs the
+earlier survey-based proposal (dotfiles `docs/oss-standard.md`, 2026-12-13): its labels,
+Dependabot template, repo settings, rulesets and BOM pattern. The design and the plan that built it
+are in [`docs/`](docs/).
+
+## The tools that apply it
+
+| Tool | Where | What it does |
+|---|---|---|
+| `oss-sync` | dotfiles `~/.local/bin` | labels, repo and security settings, rulesets (API, idempotent), and a `chore/oss-standard` PR per repo for `dependabot.yml`. `--dry-run` shows every change. |
+| `oss-secrets` | dotfiles `~/.local/bin` | the publish secrets in each repo. Nothing else touches secrets. |
+| `oss-repo-standard` | Claude Code skill (claude-config) | audits a repo against this file, and brings its files up to it on a branch: callers, parent POM, docs for agents. Runs `oss-sync` for everything `oss-sync` owns. |
 
 The standard is delivered in three layers:
 
@@ -15,6 +27,7 @@ The standard is delivered in three layers:
 - **reusable-workflow**: workflows in this repo's `.github/workflows/` that a library calls from
   a ten-line caller file, pinned by commit SHA.
 - **oss-parent**: `org.jwcarman:oss-parent`, the parent POM every library's root POM extends.
+- **oss-sync**: labels, settings and rulesets, applied through the GitHub API.
 - **skill**: items that need per-project judgment, produced by the `oss-repo-standard` Claude
   Code skill.
 
@@ -114,7 +127,8 @@ release metadata live in one place.
 
 **Layer:** oss-parent.
 
-**Fix:** set the parent to the latest `org.jwcarman:oss-parent`, set `java.version`, and delete
+**Fix:** set the parent to the latest `org.jwcarman:oss-parent`, set `java.release` (not
+`java.version`: that is the JVM's own system property), and delete
 everything the parent now supplies. A library on `spring-boot-starter-parent` switches to
 oss-parent and imports `org.springframework.boot:spring-boot-dependencies` as a BOM in
 `dependencyManagement`, restoring any plugin configuration the Boot parent supplied.
@@ -127,11 +141,11 @@ sed -n '/<parent>/,/<\/parent>/p' pom.xml | grep -q '<artifactId>oss-parent</art
 
 ## ci-workflow
 
-**What:** `.github/workflows/maven.yml` calls the shared `maven-ci.yml` from a job named `ci`.
+**What:** `.github/workflows/maven.yml` calls the shared `maven-ci.yml` from a job named `build`.
 
-**Why:** one hardened CI definition: `-Pci` build on every supported JDK, secretless SonarQube
-Cloud analysis that skips cleanly on forks and Dependabot. Branch protection requires
-`ci / result`.
+**Why:** one hardened CI definition: `-Pci` build on every supported JDK (JDK 25 unless the repo
+documents why not), secretless SonarQube Cloud analysis that skips cleanly on forks and
+Dependabot. Branch protection requires the single check `build / build`.
 
 **Layer:** reusable-workflow.
 
@@ -264,14 +278,24 @@ exit 1
 
 ## dependabot
 
-**What:** `.github/dependabot.yml` covering the `maven` and `github-actions` ecosystems.
+**What:** `.github/dependabot.yml` in the standard form, for the `maven` and `github-actions`
+ecosystems, weekly on Monday 09:00 America/New_York, `reviewers: [jwcarman]`:
 
-**Why:** dependencies, the parent POM and the pinned workflow SHAs all stay current through
-PRs that CI gates. Dependabot config is not inherited from this repo.
+- maven: labels `dependencies`, `automated`; commit prefix `deps`; up to 10 PRs; the standard
+  groups `testing` (`org.junit*`, `org.assertj*`, `org.mockito*`) and `build-plugins`
+  (`org.apache.maven.plugins*`, `org.jacoco*`, `org.sonarsource*`, `com.diffplug.spotless*`),
+  minor and patch.
+- github-actions: labels `dependencies`, `github-actions`, `automated`; commit prefix `ci`; up to 5
+  PRs. This is what keeps the pinned SHAs of the shared workflows current.
+- Slots the repo owns: its `ignore:` entries (each with a comment saying why and when to remove it),
+  extra groups, and extra ecosystems (who's `npm`, labelled `dependencies`, `javascript`).
 
-**Layer:** skill.
+**Why:** dependencies, the parent POM and the shared workflows all stay current through PRs that
+CI gates. Dependabot config is not inherited from this repo.
 
-**Fix:** copy the skill's `templates/dependabot.yml`.
+**Layer:** oss-sync (renders the template and keeps the repo's slots).
+
+**Fix:** `oss-sync <owner/repo>`.
 
 **Check:**
 
@@ -279,6 +303,31 @@ PRs that CI gates. Dependabot config is not inherited from this repo.
 f=.github/dependabot.yml
 [ -f "$f" ] || exit 1
 grep -q 'package-ecosystem: *"\{0,1\}maven' "$f" && grep -q 'package-ecosystem: *"\{0,1\}github-actions' "$f" || exit 2
+grep -q '"\{0,1\}automated' "$f" && grep -q '"\{0,1\}github-actions"\{0,1\} *$' "$f" || exit 2
+grep -q 'jwcarman' "$f" || exit 2
+```
+
+## labels
+
+**What:** the 12 standard labels: GitHub's 9 defaults (bug, documentation, duplicate,
+enhancement, good first issue, help wanted, invalid, question, wontfix) plus `dependencies`
+(0366d6), `automated` (ededed) and `github-actions` (000000). Repos with an npm ecosystem add
+`javascript`.
+
+**Why:** Dependabot only applies labels that exist; a missing one is an error on every PR.
+
+**Layer:** oss-sync.
+
+**Fix:** `oss-sync <owner/repo>`.
+
+**Check:**
+
+```sh
+r=$(git remote get-url origin | sed -E 's#^.*[:/]([^/]+/[^/]+)$#\1#; s#\.git$##')
+have=$(gh label list -R "$r" --limit 200 --json name -q '.[].name' 2>/dev/null) || exit 1
+for l in dependencies automated github-actions bug documentation enhancement question; do
+  grep -qx "$l" <<< "$have" || exit 1
+done
 ```
 
 ## actions-pinned
@@ -435,23 +484,66 @@ canonical docs/jwcarman.css | cmp -s - "$f" || exit 2
 
 ## repo-settings
 
-**What:** private vulnerability reporting on, secret scanning with push protection on, a
-ruleset on `main` (pull request, required check `ci / result`, linear history), and Pages
-built by GitHub Actions.
+**What:**
+
+| Setting | Standard |
+|---|---|
+| Private vulnerability reporting | on |
+| Secret scanning, push protection | on |
+| Dependabot alerts and security updates | on |
+| Delete branch on merge | on |
+| Merge commits | off (squash and rebase only) |
+| Wiki, Projects | off (docs live in `docs/`) |
+| Ruleset `Protect main` | no deletion, no force-push, linear history, PR required (0 approvals, stale reviews dismissed, threads resolved, squash/rebase only), required check `build / build`, no bypass actors |
+| Ruleset `Release tags are immutable` | `refs/tags/[0-9]*.[0-9]*.[0-9]*`: no deletion, no update, no force-push |
+| Pages | built by GitHub Actions (repos with a docs site) |
+
+Exceptions: bulla's `Protect main` has an admin bypass (feature work goes straight to main), and
+jpa-utils keeps its `Copilot review for default branch` ruleset.
 
 **Why:** these can't be expressed in files, and they are what makes the workflows' guarantees
-hold (a release from main only means something if main is protected).
+hold: a release from main only means something if main is protected.
 
-**Layer:** skill (applied with `gh` after asking).
+**Layer:** oss-sync. It creates a ruleset only when none of that name exists and never updates
+one, so a repo whose `Protect main` still requires the old check `build` is updated by hand (the
+skill does it with `gh api`, after asking).
 
-**Fix:** the skill's apply mode, item `repo-settings`.
+**Fix:** `oss-sync <owner/repo>`, then fix the required check name if it predates `build / build`.
 
 **Check:**
 
 ```sh
 r=$(git remote get-url origin | sed -E 's#^.*[:/]([^/]+/[^/]+)$#\1#; s#\.git$##')
 gh api "repos/$r/private-vulnerability-reporting" -q .enabled 2>/dev/null | grep -q true || exit 1
-[ "$(gh api "repos/$r/rulesets" -q length 2>/dev/null)" -gt 0 ] 2>/dev/null || exit 2
+j=$(gh api "repos/$r" 2>/dev/null) || exit 1
+[ "$(jq -r .delete_branch_on_merge <<< "$j")" = true ] || exit 2
+[ "$(jq -r .allow_merge_commit <<< "$j")" = false ] || exit 2
+names=$(gh api "repos/$r/rulesets" -q '.[].name' 2>/dev/null)
+grep -qx 'Protect main' <<< "$names" && grep -qx 'Release tags are immutable' <<< "$names" || exit 2
+id=$(gh api "repos/$r/rulesets" -q '.[] | select(.name=="Protect main") | .id')
+gh api "repos/$r/rulesets/$id" -q '.rules[] | select(.type=="required_status_checks") | .parameters.required_status_checks[].context' | grep -qx 'build / build' || exit 2
+```
+
+## bom-flatten
+
+**What:** a `*-bom` module has the repo's root POM as its `<parent>`, and binds
+`flatten-maven-plugin` (`<flattenMode>bom</flattenMode>`, executions `flatten` at
+`process-resources` and `flatten-clean` at `clean`). The plugin's version comes from oss-parent.
+The BOM is listed before the modules that read its flattened POM.
+
+**Why:** the published BOM carries only dependency management, and the publish workflow needs no
+`-DprocessAllModules`.
+
+**Layer:** skill.
+
+**Fix:** follow who's `who-bom/pom.xml`.
+
+**Check:**
+
+```sh
+bom=$(ls -d *-bom 2>/dev/null | head -1)
+[ -n "$bom" ] || exit 3
+grep -q '<parent>' "$bom/pom.xml" && grep -q '<flattenMode>bom</flattenMode>' "$bom/pom.xml" || exit 2
 ```
 
 ## fuzzing
@@ -471,3 +563,19 @@ who).
 ls .github/workflows/*fuzz*.y*ml .github/workflows/cflite*.y*ml >/dev/null 2>&1 && exit 0
 exit 3
 ```
+
+---
+
+## Open questions
+
+Carried over from the earlier proposal; undecided, so not yet part of the standard.
+
+- **Sonar quality gate:** wait for the gate in CI (`-Dsonar.qualitygate.wait=true`, so the job
+  fails when the gate fails), or keep analysis informational as the shared workflow does today?
+- **Dependabot `reviewers`:** GitHub may be moving this to CODEOWNERS; unverified.
+- **Coverage thresholds:** every library has a JaCoCo `check`; the limits differ and were never
+  compared.
+- **Repo-specific drift for James to decide:** continuum and nessy suppress Sonar rules through
+  `sonar.issue.ignore.multicriteria`; migratory and who ignore `org.springframework.boot:*` and
+  `io.opentelemetry.instrumentation:*` in Dependabot with no version bound; bolt-spring-boot builds
+  on JDK 21.

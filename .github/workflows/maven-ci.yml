@@ -14,8 +14,8 @@
 # limitations under the License.
 #
 
-# The shared CI build. A library calls it from a job named `ci`, so branch protection requires
-# the single check `ci / result`, however many JDKs the matrix runs.
+# The shared CI build. A library calls it from a job named `build`, so branch protection requires
+# the single check `build / build`, however many JDKs the matrix runs.
 name: Maven CI
 
 on:
@@ -46,7 +46,8 @@ permissions:
   contents: read
 
 jobs:
-  build:
+  jdk:
+    name: jdk ${{ matrix.java }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -131,15 +132,15 @@ jobs:
       run: ./mvnw -Pci -B sonar:sonar
 
   # One stable check for branch protection: it fails if any leg of the matrix failed.
-  result:
-    needs: build
+  build:
+    needs: jdk
     if: always()
     runs-on: ubuntu-latest
     permissions: {}
     steps:
     - name: Require every build to have passed
       env:
-        BUILD_RESULT: ${{ needs.build.result }}
+        BUILD_RESULT: ${{ needs.jdk.result }}
       run: |
-        echo "build: $BUILD_RESULT"
+        echo "jdk builds: $BUILD_RESULT"
         [ "$BUILD_RESULT" = "success" ]
