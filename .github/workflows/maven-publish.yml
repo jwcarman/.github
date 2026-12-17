@@ -158,11 +158,27 @@ jobs:
           DRY_RUN: ${{ inputs.dry-run }}
         run: |
           mkdir -p "$GITHUB_WORKSPACE/release-files"
-          files=$(find . -maxdepth 3 -path '*/target/*' -type f \( -name '*.jar' -o -name '*-cyclonedx.json' \))
-          jars=$(grep -c '\.jar$' <<< "$files" || true)
-          sboms=$(grep -c -- '-cyclonedx\.json$' <<< "$files" || true)
-          if [ "$jars" = 0 ] || [ "$sboms" = 0 ]; then
-            echo "::error::no release files found (jars: $jars, SBOMs: $sboms)"
+          # Each module's release files are its jars and its SBOM. A POM-only module (a parent or
+          # BOM) has no jar: its release file is its POM, published as <artifact>-<version>.pom.
+          files=""
+          while IFS= read -r sbom; do
+            target=$(dirname "$sbom")
+            jars=$(find "$target" -maxdepth 1 -type f -name '*.jar')
+            if [ -n "$jars" ]; then
+              files+="$jars"$'\n'
+            else
+              pom="$target/$(basename "$sbom" -cyclonedx.json).pom"
+              # a flattened BOM publishes its flattened POM
+              src="$target/../.flattened-pom.xml"
+              [ -f "$src" ] || src="$target/../pom.xml"
+              cp "$src" "$pom"
+              files+="$pom"$'\n'
+            fi
+            files+="$sbom"$'\n'
+          done < <(find . -maxdepth 3 -path '*/target/*' -type f -name '*-cyclonedx.json')
+          files=${files%$'\n'}
+          if [ -z "$files" ]; then
+            echo "::error::no release files found: no module produced an SBOM"
             exit 1
           fi
           while IFS= read -r f; do
