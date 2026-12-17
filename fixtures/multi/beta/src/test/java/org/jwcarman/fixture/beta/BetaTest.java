@@ -26,4 +26,9 @@ class BetaTest {
     assertEquals(3, Beta.max(3, 2));
     assertEquals(3, Beta.max(2, 3));
   }
+
+  @Test
+  void clamps_weakly() {
+    Beta.nonNegative(5);
+  }
 }

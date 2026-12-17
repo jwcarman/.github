@@ -24,4 +24,9 @@ public final class Beta {
   public static int max(int a, int b) {
     return a >= b ? a : b;
   }
+
+  /** Clamps a number to zero or more. */
+  public static int nonNegative(int a) {
+    return a < 0 ? 0 : a;
+  }
 }
