@@ -1,0 +1,208 @@
+#
+# Copyright © 2026 James Carman
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+#
+
+# The shared mutation testing workflow, on PIT with Arcmutate (oss-parent configures both; the
+# library keeps arcmutate-licence.txt at its root).
+#
+# Two kinds of run:
+# - changes: on a pull request, mutate only the lines it changed, and report surviving mutants on
+#   the pull request. Minutes, not hours.
+# - full: mutate everything, incrementally. Arcmutate's history (one text file per module) lives on
+#   a branch of its own; the run restores it first and saves it back after, so a run re-analyses
+#   only what changed since the last one.
+name: Mutation testing
+
+on:
+  workflow_call:
+    inputs:
+      mode:
+        description: 'auto (changes on a pull request, full otherwise), changes or full'
+        type: string
+        default: 'auto'
+      java-version:
+        description: 'The JDK to run on'
+        type: string
+        default: '25'
+      setup-command:
+        description: 'A shell command run before the build, such as installing a test dependency'
+        type: string
+        default: ''
+      maven-args:
+        description: 'Extra arguments for the Maven build, such as -pl to pick modules'
+        type: string
+        default: ''
+      working-directory:
+        description: 'Where the Maven project is, relative to the repository root'
+        type: string
+        default: '.'
+      history-branch:
+        description: 'The branch that keeps the history of full runs'
+        type: string
+        default: 'pitest-history'
+    outputs:
+      history-restored:
+        description: 'Whether a full run found history to start from'
+        value: ${{ jobs.full.outputs.history-restored }}
+
+permissions:
+  contents: read
+
+jobs:
+  changes:
+    # A fork's or Dependabot's pull request gets a read-only token, so it could not report.
+    if: >-
+      (inputs.mode == 'changes' ||
+       (inputs.mode == 'auto' && github.event_name == 'pull_request')) &&
+      github.actor != 'dependabot[bot]' &&
+      (github.event_name != 'pull_request' ||
+       github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    permissions:
+      contents: read
+      checks: write
+      pull-requests: write
+      issues: write
+    defaults:
+      run:
+        working-directory: ${{ inputs.working-directory }}
+    steps:
+    - name: Checkout Code
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        # the git plugin compares against the base branch
+        fetch-depth: 0
+
+    - name: Set up JDK ${{ inputs.java-version }}
+      uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+      with:
+        java-version: ${{ inputs.java-version }}
+        distribution: 'liberica'
+        cache: maven
+
+    - name: Set up the build environment
+      if: inputs.setup-command != ''
+      env:
+        SETUP_COMMAND: ${{ inputs.setup-command }}
+      run: bash -c "$SETUP_COMMAND"
+
+    # A pull request is compared with its base branch; any other run with its previous commit.
+    - name: Mutate the changed lines
+      env:
+        MAVEN_ARGS_EXTRA: ${{ inputs.maven-args }}
+        BASE_REF: ${{ github.base_ref }}
+      run: |
+        read -r -a extra <<< "$MAVEN_ARGS_EXTRA"
+        if [ -n "$BASE_REF" ]; then from="origin/$BASE_REF"; else from="HEAD~1"; fi
+        echo "Mutating the lines changed since $from"
+        ./mvnw -B "${extra[@]}" test-compile org.pitest:pitest-maven:mutationCoverage \
+          "-DextraFeatures=+GIT(from[$from]),+gitci"
+
+    - name: Report on the pull request
+      if: github.event_name == 'pull_request'
+      env:
+        REPO_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        MAVEN_ARGS_EXTRA: ${{ inputs.maven-args }}
+      run: |
+        read -r -a extra <<< "$MAVEN_ARGS_EXTRA"
+        ./mvnw -B "${extra[@]}" com.arcmutate:pitest-github-maven-plugin:github \
+          -DdeleteOldSummaries=true
+
+  full:
+    if: >-
+      inputs.mode == 'full' ||
+      (inputs.mode == 'auto' && github.event_name != 'pull_request')
+    runs-on: ubuntu-latest
+    # A first run of a large library takes hours; later runs reuse its history.
+    timeout-minutes: 350
+    permissions:
+      # pushes the history branch
+      contents: write
+    # Runs that share a history branch take turns, so none overwrites another's history.
+    concurrency:
+      group: mutation-${{ github.repository }}-${{ inputs.history-branch }}
+      cancel-in-progress: false
+    outputs:
+      history-restored: ${{ steps.restore.outputs.restored }}
+    defaults:
+      run:
+        working-directory: ${{ inputs.working-directory }}
+    steps:
+    - name: Checkout Code
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+    - name: Set up JDK ${{ inputs.java-version }}
+      uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+      with:
+        java-version: ${{ inputs.java-version }}
+        distribution: 'liberica'
+        cache: maven
+
+    - name: Set up the build environment
+      if: inputs.setup-command != ''
+      env:
+        SETUP_COMMAND: ${{ inputs.setup-command }}
+      run: bash -c "$SETUP_COMMAND"
+
+    # oss-parent keeps each module's history in ~/.pitest-history/<groupId>/<artifactId>.txt
+    - name: Restore the history
+      id: restore
+      env:
+        HISTORY_BRANCH: ${{ inputs.history-branch }}
+      run: |
+        mkdir -p ~/.pitest-history
+        if git ls-remote --exit-code --heads origin "$HISTORY_BRANCH" > /dev/null; then
+          git fetch --depth 1 origin "$HISTORY_BRANCH"
+          git archive FETCH_HEAD | tar -x -C ~/.pitest-history
+          echo "Restored the history from $HISTORY_BRANCH:"
+          find ~/.pitest-history -type f
+          echo "restored=true" >> "$GITHUB_OUTPUT"
+        else
+          echo "No $HISTORY_BRANCH branch yet: this run mutates everything"
+          echo "restored=false" >> "$GITHUB_OUTPUT"
+        fi
+
+    - name: Mutate
+      env:
+        MAVEN_ARGS_EXTRA: ${{ inputs.maven-args }}
+      run: |
+        read -r -a extra <<< "$MAVEN_ARGS_EXTRA"
+        ./mvnw -B "${extra[@]}" test-compile org.pitest:pitest-maven:mutationCoverage
+
+    - name: Save the history
+      env:
+        HISTORY_BRANCH: ${{ inputs.history-branch }}
+        RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+      run: |
+        tree=$(mktemp -d)
+        if git ls-remote --exit-code --heads origin "$HISTORY_BRANCH" > /dev/null; then
+          git fetch --depth 1 origin "$HISTORY_BRANCH"
+          git worktree add --detach "$tree" FETCH_HEAD
+        else
+          git worktree add --detach "$tree"
+          git -C "$tree" checkout --orphan "$HISTORY_BRANCH"
+          git -C "$tree" rm -rfq .
+        fi
+        cp -R ~/.pitest-history/. "$tree"/
+        git -C "$tree" add -A
+        if git -C "$tree" diff --cached --quiet; then
+          echo "The history is unchanged"
+          exit 0
+        fi
+        git -C "$tree" -c user.name='github-actions[bot]' \
+          -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+          commit -q -m "Mutation history from $RUN_URL"
+        git -C "$tree" push origin "HEAD:refs/heads/$HISTORY_BRANCH"
