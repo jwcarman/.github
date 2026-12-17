@@ -1,0 +1,80 @@
+#
+# Copyright © 2026 James Carman
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+#
+
+# Builds the MkDocs Material site with --strict, adds every release's API docs from the api-docs
+# branch under /api/, and deploys it to GitHub Pages. The caller chooses when it runs (pushes to
+# docs/ and mkdocs.yml, plus workflow_dispatch so api-docs.yml can redeploy it), and supplies
+# docs/requirements.txt with every package pinned by hash.
+name: Docs
+
+on:
+  workflow_call:
+    inputs:
+      python-version:
+        description: 'The Python to run MkDocs with'
+        type: string
+        default: '3.13'
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ inputs.python-version }}
+      - name: Install MkDocs Material
+        run: pip install --require-hashes --only-binary ':all:' -r docs/requirements.txt
+      - name: Build site
+        run: mkdocs build --strict
+      # Every release's aggregated Javadoc lives on the api-docs branch (see api-docs.yml);
+      # publish it under /api/ beside the guides. The branch does not exist before the first
+      # release, so its absence is not an error.
+      - name: Add the API docs
+        run: |
+          if git ls-remote --exit-code --heads origin api-docs >/dev/null; then
+            git fetch --depth 1 origin api-docs
+            git archive FETCH_HEAD api | tar -x -C site
+          else
+            echo "no api-docs branch yet"
+          fi
+      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        with:
+          path: site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    concurrency:
+      group: pages-${{ github.repository }}
+      cancel-in-progress: false
+    permissions:
+      # deploy to GitHub Pages, which authenticates with an OIDC token
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
