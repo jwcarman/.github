@@ -303,9 +303,17 @@ Changed-lines runs and kept history keep it from taking hours.
 **Layer:** reusable-workflow (with oss-parent's `pitest-maven` configuration, which needs the
 licence: without it every PIT run fails with "No licence found").
 
-**Fix:** copy the skill's `templates/mutation.yml`; `oss-sync` opens the pull request that adds
-the licence. The licence covers packages under `org.jwcarman`, so a library with another base
-package can't use it.
+**Fix:** in the pull request that moves the library onto oss-parent 1.2.0 or later:
+- copy the skill's `templates/mutation.yml`;
+- add `arcmutate-licence.txt`, copied from this repository, so the first mutation run finds it
+  (`oss-sync` adds the licence only to libraries already on oss-parent, and renews it after);
+- move any pitest configuration a profile adds (a `pit` or `pitest` profile with `jvmArgs`, a
+  `-javaagent`, extra classpath elements) into the plain build, and delete the profile: the
+  shared workflow runs PIT with no profile, so profile-only settings are silently lost;
+- update docs that mention the old profile (`git grep -n -- '-Ppit'`).
+
+The licence covers packages under `org.jwcarman`, so a library with another base package can't
+use it.
 
 **Check:**
 
