@@ -290,23 +290,28 @@ exit 1
 
 ## mutation-workflow
 
-**What:** `.github/workflows/mutation.yml` calls the shared `mutation.yml`: PIT with Arcmutate,
-mutating only the changed code on pull requests and running in full on a schedule, with a
-mutation-score badge per published module.
+**What:** `.github/workflows/mutation.yml` calls the shared `mutation.yml`, and
+`arcmutate-licence.txt` sits at the repository root, identical to the copy in this repository.
+PIT with [Arcmutate](https://www.arcmutate.com): a pull request mutates only the lines it changed
+and gets a summary comment and annotations on surviving mutants; a push to `main`, a weekly
+schedule and a manual run mutate everything, incrementally, keeping Arcmutate's history on the
+`pitest-history` branch.
 
 **Why:** coverage says a line ran; mutation testing says a test would notice it changing.
-Incremental runs keep it from taking hours.
+Changed-lines runs and kept history keep it from taking hours.
 
-**Layer:** reusable-workflow (with oss-parent's `pitest-maven` configuration).
+**Layer:** reusable-workflow (with oss-parent's `pitest-maven` configuration, which needs the
+licence: without it every PIT run fails with "No licence found").
 
-**Status:** pending. The shared workflow is built once the Arcmutate open-source licences arrive;
-until then the audit reports this item and the skill does not apply it.
-
-**Fix:** copy the skill's `templates/mutation.yml` (once it exists).
+**Fix:** copy the skill's `templates/mutation.yml`; `oss-sync` opens the pull request that adds
+the licence. The licence covers packages under `org.jwcarman`, so a library with another base
+package can't use it.
 
 **Check:**
 
 ```sh
+[ -f arcmutate-licence.txt ] || exit 1
+canonical arcmutate-licence.txt | cmp -s - arcmutate-licence.txt || exit 2
 uses_shared mutation.yml && exit 0
 [ -f .github/workflows/mutation.yml ] && exit 2
 exit 1
@@ -390,8 +395,8 @@ for w in .github/workflows/*.y*ml; do grep -q '^permissions:' "$w" || exit 2; do
 ## readme-badges
 
 **What:** the README opens with the badge block: CI, license, Java version, Maven Central,
-javadoc, the five SonarQube Cloud badges, OpenSSF Scorecard, and (once the mutation workflow
-ships) the mutation score, one per module in a multi-module library.
+javadoc, the five SonarQube Cloud badges and OpenSSF Scorecard. Mutation results are reported on
+each pull request instead of as a badge.
 
 **Why:** a visitor sees the project's health at a glance.
 
@@ -404,7 +409,6 @@ ships) the mutation score, one per module in a multi-module library.
 ```sh
 [ -f README.md ] || exit 1
 n=0
-# the mutation badge joins this list when the mutation workflow ships
 for p in 'actions/workflows' 'maven-central' 'sonarcloud.io' 'scorecard'; do
   grep -q "$p" README.md && n=$((n + 1))
 done
