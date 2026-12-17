@@ -51,23 +51,27 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Write the CodeQL config
+      # The config goes to init inline: a config file must be inside the workspace, which is the
+      # caller's checkout.
+      - name: Build the CodeQL config
+        id: config
         env:
           PATHS_IGNORE: ${{ inputs.paths-ignore }}
         run: |
           {
+            echo "yaml<<CODEQL_CONFIG_END"
             echo "paths-ignore:"
             while IFS= read -r p; do
               [ -n "$p" ] && printf "  - '%s'\n" "$p"
             done <<< "$PATHS_IGNORE"
-          } > "$RUNNER_TEMP/codeql-config.yml"
-          cat "$RUNNER_TEMP/codeql-config.yml"
+            echo "CODEQL_CONFIG_END"
+          } >> "$GITHUB_OUTPUT"
       - uses: github/codeql-action/init@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
         with:
           languages: ${{ matrix.language }}
           build-mode: ${{ matrix.build-mode }}
           queries: security-extended
-          config-file: ${{ runner.temp }}/codeql-config.yml
+          config: ${{ steps.config.outputs.yaml }}
       - uses: github/codeql-action/analyze@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
         with:
           category: /language:${{ matrix.language }}
