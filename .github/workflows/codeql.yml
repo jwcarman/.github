@@ -1,0 +1,73 @@
+#
+# Copyright © 2026 James Carman
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+#
+
+# CodeQL with the security-extended queries, over the Java sources (no build needed: CodeQL reads
+# the sources directly) and over the workflows themselves (injection, over-broad permissions).
+# The caller grants security-events: write.
+name: CodeQL
+
+on:
+  workflow_call:
+    inputs:
+      paths-ignore:
+        description: >-
+          Paths CodeQL skips, one glob per line. Tests often build insecure setups on purpose to
+          prove the library refuses them, so scanning them only produces noise.
+        type: string
+        default: '**/src/test/**'
+
+permissions:
+  contents: read
+
+jobs:
+  analyze:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      # upload the findings to code scanning
+      security-events: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - language: java-kotlin
+            build-mode: none
+          - language: actions
+            build-mode: none
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Write the CodeQL config
+        env:
+          PATHS_IGNORE: ${{ inputs.paths-ignore }}
+        run: |
+          {
+            echo "paths-ignore:"
+            while IFS= read -r p; do
+              [ -n "$p" ] && printf "  - '%s'\n" "$p"
+            done <<< "$PATHS_IGNORE"
+          } > "$RUNNER_TEMP/codeql-config.yml"
+          cat "$RUNNER_TEMP/codeql-config.yml"
+      - uses: github/codeql-action/init@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: ${{ matrix.build-mode }}
+          queries: security-extended
+          config-file: ${{ runner.temp }}/codeql-config.yml
+      - uses: github/codeql-action/analyze@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
+        with:
+          category: /language:${{ matrix.language }}

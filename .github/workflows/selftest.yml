@@ -93,3 +93,18 @@ jobs:
       working-directory: fixtures/single
       tag: 'v1.0.0'
       dry-run: true
+
+  codeql:
+    uses: ./.github/workflows/codeql.yml
+    permissions:
+      contents: read
+      security-events: write
+
+  # Result publishing only works from the default branch, so not on pull requests.
+  scorecard:
+    if: github.event_name != 'pull_request'
+    uses: ./.github/workflows/scorecard.yml
+    permissions:
+      contents: read
+      security-events: write
+      id-token: write
