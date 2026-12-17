@@ -33,6 +33,11 @@ permissions:
 jobs:
   ci-single:
     uses: ./.github/workflows/maven-ci.yml
+    # a called workflow gets no more than its caller grants: maven-ci's build job asks for an
+    # OIDC token for SonarQube Cloud
+    permissions:
+      contents: read
+      id-token: write
     with:
       working-directory: fixtures/single
       java-versions: '["21", "25"]'
@@ -40,6 +45,11 @@ jobs:
 
   ci-multi:
     uses: ./.github/workflows/maven-ci.yml
+    # a called workflow gets no more than its caller grants: maven-ci's build job asks for an
+    # OIDC token for SonarQube Cloud
+    permissions:
+      contents: read
+      id-token: write
     with:
       working-directory: fixtures/multi
       sonar: false
