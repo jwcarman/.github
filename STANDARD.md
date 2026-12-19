@@ -425,6 +425,28 @@ done
 exit 2
 ```
 
+## readme-acknowledgements
+
+**What:** a library that runs the mutation workflow has an `## Acknowledgements` section in its
+README, just above `## License`, thanking Arcmutate for the free licence.
+
+**Why:** Arcmutate gives these libraries its licence free of charge; the README says so and says
+thank you.
+
+**Layer:** skill.
+
+**Fix:** copy the skill's `templates/readme-acknowledgements.md` above `## License`.
+
+**Check:**
+
+```sh
+[ -f arcmutate-licence.txt ] || exit 3
+[ -f README.md ] || exit 1
+grep -q '^## Acknowledgements' README.md || exit 1
+awk '/^## Acknowledgements/{f=1;next} /^## /{f=0} f' README.md | grep -q 'arcmutate.com' || exit 2
+exit 0
+```
+
 ## changelog
 
 **What:** `CHANGELOG.md` in Keep a Changelog form, with `## [X.Y.Z] - YYYY-MM-DD` headers and
