@@ -96,19 +96,7 @@ jobs:
         with:
           java-version: ${{ inputs.java-version }}
           distribution: 'liberica'
-
-      # The local repository and the wrapper's Maven, from the newest cache the CI build saved on
-      # the default branch. Read only: a release never writes the cache.
-      - name: Restore the Maven cache
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ~/.m2/repository
-            ~/.m2/wrapper
-          key: maven-v1-${{ runner.os }}-ci-${{ hashFiles('source/**/pom.xml') }}
-          restore-keys: |
-            maven-v1-${{ runner.os }}-ci-
-            maven-v1-${{ runner.os }}-
+          # No cache: a release downloads from Central, not from a cache another workflow wrote
 
       # javadoc:aggregate covers every module of a multi-module build; a single-module build gets
       # its own Javadoc the same way.

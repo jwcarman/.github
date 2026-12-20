@@ -219,17 +219,19 @@ jobs:
         read -r -a extra <<< "$MAVEN_ARGS_EXTRA"
         ./mvnw -B "${extra[@]}" test-compile org.pitest:pitest-maven:mutationCoverage
 
-    # Saved from the default branch only, when the poms changed, without snapshots, so no stale
-    # build of the library's own modules comes back.
+    # Saved from a push, schedule or manual run on the default branch only, when the poms changed,
+    # without snapshots, so no stale build of the library's own modules comes back.
     - name: Leave snapshots out of the Maven cache
       if: >-
         steps.maven-cache.outputs.cache-hit != 'true' &&
+        contains(fromJSON('["push", "schedule", "workflow_dispatch"]'), github.event_name) &&
         github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
       run: find ~/.m2/repository -type d -name '*-SNAPSHOT' -prune -exec rm -rf {} +
 
     - name: Save the Maven cache
       if: >-
         steps.maven-cache.outputs.cache-hit != 'true' &&
+        contains(fromJSON('["push", "schedule", "workflow_dispatch"]'), github.event_name) &&
         github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
       uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:

@@ -128,19 +128,7 @@ jobs:
         with:
           java-version: ${{ inputs.java-version }}
           distribution: 'liberica'
-
-      # The local repository and the wrapper's Maven, from the newest cache the CI build saved on
-      # the default branch. Read only: a release never writes the cache.
-      - name: Restore the Maven cache
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ~/.m2/repository
-            ~/.m2/wrapper
-          key: maven-v1-${{ runner.os }}-ci-${{ hashFiles(format('{0}/**/pom.xml', inputs.working-directory)) }}
-          restore-keys: |
-            maven-v1-${{ runner.os }}-ci-
-            maven-v1-${{ runner.os }}-
+          # No cache: a release downloads from Central, not from a cache another workflow wrote
 
       # The tag is passed through env rather than interpolated into the script, so a tag holding
       # shell metacharacters cannot inject commands (it is validated above too).
