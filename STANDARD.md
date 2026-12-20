@@ -288,6 +288,32 @@ uses_shared codeql.yml && exit 0
 exit 1
 ```
 
+## coverage-per-module
+
+**What:** each module's coverage comes from its own unit tests. No coverage aggregation: no
+`jacoco:report-aggregate`, no `*-coverage` module, no `sonar.coverage.jacoco.xmlReportPaths`
+pointing a module at another module's report. A module that isn't shipped (a conformance or demo
+app, examples, benchmarks) may be left out of coverage with `sonar.coverage.exclusions` in its own
+POM.
+
+**Why:** a class is covered when its own module's tests prove its behaviour. Aggregation counts a
+line as covered because some other module's tests (often integration tests) happened to run it,
+which raises the number without testing anything. A low per-module figure is the signal to write
+that module's tests, not to merge reports.
+
+**Layer:** skill.
+
+**Fix:** delete the aggregation module and the aggregate report path, then write unit tests in the
+module whose coverage drops until its own JaCoCo report is where it was.
+
+**Check:**
+
+```sh
+grep -rl --include=pom.xml -e 'report-aggregate' -e 'jacoco-aggregate' . | grep -q . && exit 2
+grep -q 'sonar.coverage.jacoco.xmlReportPaths' pom.xml && exit 2
+exit 0
+```
+
 ## mutation-workflow
 
 **What:** `.github/workflows/mutation.yml` calls the shared `mutation.yml`, and
