@@ -44,6 +44,18 @@ on:
 permissions:
   contents: read
 
+# Maven Central throttles GitHub's shared runners with HTTP 429, and Maven retries a 429 only three
+# times by default. These give it more room. Maven 3.9 (resolver 1.9) and Maven 3.10 (resolver 2)
+# name the settings differently, and each ignores the other's.
+env:
+  MAVEN_ARGS: >-
+    -Daether.connector.http.retryHandler.count=10
+    -Daether.connector.http.retryHandler.interval=10000
+    -Daether.connector.http.retryHandler.intervalMax=60000
+    -Daether.transport.http.retryHandler.count=10
+    -Daether.transport.http.retryHandler.interval=10000
+    -Daether.transport.http.retryHandler.intervalMax=60000
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -84,7 +96,19 @@ jobs:
         with:
           java-version: ${{ inputs.java-version }}
           distribution: 'liberica'
-          cache: maven
+
+      # The local repository and the wrapper's Maven, from the newest cache the CI build saved on
+      # the default branch. Read only: a release never writes the cache.
+      - name: Restore the Maven cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.m2/repository
+            ~/.m2/wrapper
+          key: maven-v1-${{ runner.os }}-ci-${{ hashFiles('source/**/pom.xml') }}
+          restore-keys: |
+            maven-v1-${{ runner.os }}-ci-
+            maven-v1-${{ runner.os }}-
 
       # javadoc:aggregate covers every module of a multi-module build; a single-module build gets
       # its own Javadoc the same way.

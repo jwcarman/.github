@@ -400,6 +400,33 @@ if grep -h 'uses:' .github/workflows/*.y*ml | grep -v 'uses: *\./' | grep -vqE '
 for w in .github/workflows/*.y*ml; do grep -q '^permissions:' "$w" || exit 2; done
 ```
 
+## maven-cache
+
+**What:** a workflow of the library's own that runs Maven (beyond the shared ones' callers) caches
+`~/.m2` the way the shared `maven-ci.yml` does, not with `setup-java`'s `cache: maven`, and
+passes the same resolver retry settings in `MAVEN_ARGS`.
+
+**Why:** Maven Central throttles GitHub's shared runners with HTTP 429. `cache: maven` restores
+only an exact match of the poms' hash, so any pom change starts every job with an empty
+repository, all at once. The shared pattern restores the newest cache and fetches only the
+difference, saves from the default branch only (pull requests read it), leaves snapshots out,
+and raises Maven's three retries of a 429 to ten.
+
+**Layer:** skill.
+
+**Fix:** in each such workflow, drop `cache: maven` and copy from `maven-ci.yml` the `MAVEN_ARGS`
+env, the `Restore the Maven cache` step and, for a workflow that runs on the default branch, the
+two steps that save it. Give its key a name of its own (`maven-v1-<os>-<job>-`), keeping the
+fallback `maven-v1-<os>-`.
+
+**Check:**
+
+```sh
+ls .github/workflows/*.y*ml >/dev/null 2>&1 || exit 3
+grep -lqE '^\s*cache:\s*maven\s*$' .github/workflows/*.y*ml && exit 2
+exit 0
+```
+
 ## readme-badges
 
 **What:** the README opens with the badge block: CI, license, Java version, Maven Central,
