@@ -60,6 +60,18 @@ on:
 permissions:
   contents: read
 
+# Maven Central throttles GitHub's shared runners with HTTP 429, and Maven retries a 429 only three
+# times by default. These give it more room. Maven 3.9 (resolver 1.9) and Maven 3.10 (resolver 2)
+# name the settings differently, and each ignores the other's.
+env:
+  MAVEN_ARGS: >-
+    -Daether.connector.http.retryHandler.count=10
+    -Daether.connector.http.retryHandler.interval=10000
+    -Daether.connector.http.retryHandler.intervalMax=60000
+    -Daether.transport.http.retryHandler.count=10
+    -Daether.transport.http.retryHandler.interval=10000
+    -Daether.transport.http.retryHandler.intervalMax=60000
+
 jobs:
   publish:
     runs-on: ubuntu-latest
@@ -116,7 +128,7 @@ jobs:
         with:
           java-version: ${{ inputs.java-version }}
           distribution: 'liberica'
-          cache: maven
+          # No cache: a release downloads from Central, not from a cache another workflow wrote
 
       # The tag is passed through env rather than interpolated into the script, so a tag holding
       # shell metacharacters cannot inject commands (it is validated above too).
