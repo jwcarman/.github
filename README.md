@@ -9,5 +9,6 @@ The shared foundation of James Carman's open-source Java libraries:
   Central, API docs and docs site, OpenSSF Scorecard, CodeQL and incremental mutation testing.
   Each is exercised by `selftest.yml` against the fixture projects in [`fixtures/`](fixtures/).
 - [`docs/jwcarman.css`](docs/jwcarman.css): the canonical docs theme.
+- [`docs/overrides/main.html`](docs/overrides/main.html): the link-preview tags every docs site adds.
 
 Libraries call the workflows pinned to a release's commit SHA, and Dependabot proposes bumps.

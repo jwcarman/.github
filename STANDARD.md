@@ -592,6 +592,38 @@ f=docs/stylesheets/jwcarman.css
 canonical docs/jwcarman.css | cmp -s - "$f" || exit 2
 ```
 
+## link-previews
+
+**What:** a docs link shared on LinkedIn, Slack or X shows a title, a description and an image:
+
+- `docs/overrides/main.html` is byte-identical to this repo's, and `mkdocs.yml` names
+  `docs/overrides` as the theme's `custom_dir`. It writes the Open Graph tags on every page.
+- `docs/assets/social-card.png` is the library's own share image, a PNG of 1200 x 630 pixels.
+- `mkdocs.yml` sets `site_url` and `site_description`. A page people are likely to share has its own
+  `description` in its front matter; the others use `site_description`.
+
+**Why:** without the tags a shared link is a bare title, and most sites do not show an SVG.
+
+**Layer:** skill.
+
+**Fix:** copy this repo's `docs/overrides/main.html`, make the image with the `oss-brand-kit`
+skill's `social_card.py`, and in `mkdocs.yml` set `custom_dir: docs/overrides` under `theme:` and
+add `overrides/` to `exclude_docs`.
+
+**Check:**
+
+```sh
+f=docs/overrides/main.html
+png=docs/assets/social-card.png
+[ -f mkdocs.yml ] || exit 3
+[ -f "$f" ] && [ -f "$png" ] || exit 1
+canonical "$f" | cmp -s - "$f" || exit 2
+grep -Eq '^  custom_dir: docs/overrides/?$' mkdocs.yml || exit 2
+grep -q '^site_url: .*/$' mkdocs.yml && grep -q '^site_description: .' mkdocs.yml || exit 2
+# a PNG's width and height are bytes 16 to 23
+[ "$(od -An -tx1 -j16 -N8 "$png" | tr -d ' \n')" = 000004b000000276 ] || exit 2
+```
+
 ## repo-settings
 
 **What:**
