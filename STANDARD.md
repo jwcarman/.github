@@ -191,6 +191,10 @@ provenance attached to every GitHub release.
 
 **Layer:** reusable-workflow.
 
+**It runs no tests.** It refuses a tagged commit on which `build / build`, the check of the shared
+CI, has not passed. Cut a release from a commit that was pushed to main as the newest one, and wait
+for its CI; if the release came too early, re-run the publish job once CI is green.
+
 **Lands with oss-parent.** The shared publish collects each module's `*-cyclonedx.json`, the name
 oss-parent's `release` profile gives the SBOM; a library's own older CycloneDX setup (writing
 `target/bom.json`) fails with "no release files found". Switch both items in one change.
