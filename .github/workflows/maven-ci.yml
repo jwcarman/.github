@@ -41,6 +41,10 @@ on:
         description: 'Analyze on SonarQube Cloud'
         type: boolean
         default: true
+      skip-docs-only:
+        description: 'Skip the build when only docs changed. Not for a library whose build reads its docs'
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -58,8 +62,65 @@ env:
     -Daether.transport.http.retryHandler.intervalMax=60000
 
 jobs:
+  # Decides whether there is anything to build. A push is skipped only if the commit before it has
+  # passed: maven-publish.yml releases a commit because `build / build` passed on it, so that check
+  # must not pass on code that no build has passed on.
+  scope:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      docs-only: ${{ steps.scope.outputs.docs-only }}
+    steps:
+    - name: Checkout Code
+      if: inputs.skip-docs-only
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        fetch-depth: 0
+
+    # Docs are docs/, the Markdown files, and what configures the docs site or describes the
+    # library to agents. Whatever is under a src directory is code: it may be test data.
+    - name: Look for changes other than docs
+      id: scope
+      env:
+        GH_TOKEN: ${{ github.token }}
+        SKIP: ${{ inputs.skip-docs-only }}
+        EVENT: ${{ github.event_name }}
+        BEFORE: ${{ github.event.before }}
+        CHECK: build / build
+      run: |
+        docs_only() {
+          [ "$SKIP" = "true" ] || { echo "Docs-only changes are not skipped here"; return 1; }
+          case "$EVENT" in
+            # GitHub checks out the merge of the pull request into its base, the first parent.
+            pull_request) base=$(git rev-parse HEAD^1) || return 1 ;;
+            push) base=$BEFORE ;;
+            *) echo "A $EVENT run always builds"; return 1 ;;
+          esac
+          changed=$(git diff --name-only --no-renames "$base" HEAD) || return 1
+          [ -n "$changed" ] || { echo "Nothing changed since $base"; return 1; }
+          code=$(grep -E '(^|/)src/' <<< "$changed" || true)
+          code+=$(grep -vE '^docs/|\.md$|^(mkdocs\.yml|llms\.txt|context7\.json)$' <<< "$changed" || true)
+          [ -z "$code" ] || { echo "Not only docs changed since $base"; return 1; }
+          [ "$EVENT" = "push" ] || return 0
+          result=$(gh api --method GET "repos/$GITHUB_REPOSITORY/commits/$base/check-runs" \
+            -f check_name="$CHECK" -f filter=latest \
+            --jq '[.check_runs[] | select(.app.slug == "github-actions") | .conclusion // .status]
+                  | if length == 0 then "missing" else unique | join(", ") end') || return 1
+          echo "'$CHECK' on $base: $result"
+          [ "$result" = "success" ]
+        }
+        if docs_only; then
+          echo "Only docs changed: skipping the build"
+          echo "docs-only=true" >> "$GITHUB_OUTPUT"
+        else
+          echo "docs-only=false" >> "$GITHUB_OUTPUT"
+        fi
+
   jdk:
     name: jdk ${{ matrix.java }}
+    needs: scope
+    if: needs.scope.outputs.docs-only == 'false'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -180,16 +241,19 @@ jobs:
       if: steps.auth.outcome == 'success'
       run: ./mvnw -Pci -B sonar:sonar
 
-  # One stable check for branch protection: it fails if any leg of the matrix failed.
+  # One stable check for branch protection: it fails if any leg of the matrix failed. It passes
+  # without a build only when there was nothing but docs to build.
   build:
-    needs: jdk
+    needs: [scope, jdk]
     if: always()
     runs-on: ubuntu-latest
     permissions: {}
     steps:
     - name: Require every build to have passed
       env:
+        DOCS_ONLY: ${{ needs.scope.outputs.docs-only }}
         BUILD_RESULT: ${{ needs.jdk.result }}
       run: |
-        echo "jdk builds: $BUILD_RESULT"
-        [ "$BUILD_RESULT" = "success" ]
+        echo "docs only: $DOCS_ONLY; jdk builds: $BUILD_RESULT"
+        [ "$BUILD_RESULT" = "success" ] ||
+          { [ "$DOCS_ONLY" = "true" ] && [ "$BUILD_RESULT" = "skipped" ]; }

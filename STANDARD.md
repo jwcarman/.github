@@ -169,6 +169,11 @@ the shared job `needs:` it, a failed local job leaves `build / build` pending ra
 which blocks the merge without saying why: let the local job report its own required check
 instead.
 
+A library with a long build can set `skip-docs-only: true`: `build / build` then passes without a
+build when only docs changed. On `main` it does so only if the commit before has passed, since
+`maven-publish.yml` trusts that check. Leave it off where the build reads the docs, as bulla's tests
+do.
+
 **Layer:** reusable-workflow.
 
 **Fix:** copy the skill's `templates/maven.yml`.
