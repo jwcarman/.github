@@ -31,6 +31,47 @@ permissions:
   contents: read
 
 jobs:
+  # The step that lets the Maven wrapper's own download survive throttling, taken from the shared
+  # workflows as they are: with it, the wrapper gets Maven from a server that first answers 429.
+  wrapper-retry:
+    runs-on: ubuntu-latest
+    steps:
+    - name: Checkout Code
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+    - name: Require the same step in every job that runs Maven
+      run: |
+        step='.jobs[].steps[] | select(.name == "Retry the Maven wrapper'"'"'s download") | .run'
+        for w in maven-ci mutation maven-publish api-docs; do
+          yq -r "$step" ".github/workflows/$w.yml"
+        done > steps.txt
+        cat steps.txt
+        [ "$(wc -l < steps.txt)" -eq 5 ]
+        [ "$(sort -u steps.txt | wc -l)" -eq 1 ]
+
+    - name: Download Maven through a throttling server
+      timeout-minutes: 5
+      env:
+        MVNW_REPOURL: http://127.0.0.1:8429
+        MVNW_VERBOSE: 'true'
+      run: |
+        throttle() {
+          python3 fixtures/throttle/server.py &
+          server=$!
+          until (: < /dev/tcp/127.0.0.1/8429) 2> /dev/null; do sleep 0.2; done
+        }
+        throttle
+        if (cd fixtures/single && ./mvnw -v); then
+          echo "::error::the wrapper got past a 429 without the step, so this test proves nothing"
+          exit 1
+        fi
+        kill "$server"
+        wait "$server" || true
+        head -1 steps.txt | bash
+        throttle
+        (cd fixtures/single && ./mvnw -v)
+        kill "$server"
+
   build-single:
     uses: ./.github/workflows/maven-ci.yml
     # a called workflow gets no more than its caller grants: maven-ci's build job asks for an

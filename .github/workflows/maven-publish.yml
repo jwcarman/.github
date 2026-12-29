@@ -152,6 +152,11 @@ jobs:
           distribution: 'liberica'
           # No cache: a release downloads from Central, not from a cache another workflow wrote
 
+      # The Maven wrapper downloads Maven itself with wget, before MAVEN_ARGS can apply, and wget
+      # gives up on the first HTTP 429. It waits a second longer before each retry, up to waitretry.
+      - name: Retry the Maven wrapper's download
+        run: printf '%s\n' 'tries = 15' 'waitretry = 30' 'retry_on_http_error = 429,500,502,503,504' >> ~/.wgetrc
+
       # The tag is passed through env rather than interpolated into the script, so a tag holding
       # shell metacharacters cannot inject commands (it is validated above too).
       - name: Set version
