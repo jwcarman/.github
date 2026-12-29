@@ -221,6 +221,50 @@ uses_shared maven-publish.yml && exit 0
 exit 1
 ```
 
+## snapshot-workflow
+
+**What:** a library whose unreleased builds others depend on publishes them: a job in
+`.github/workflows/maven.yml` that needs `build` calls the shared `maven-snapshot.yml`. Optional.
+
+**Why:** a dependent project can build against `X.Y.Z-SNAPSHOT` in CI, without a release. Releases
+on Maven Central are permanent, and Central limits how many files a namespace publishes in a month.
+
+**Layer:** reusable-workflow (with oss-parent's `release` profile).
+
+**When it publishes:** on a push to `main`, once `build` has passed, if the version ends in
+`-SNAPSHOT`. It skips a commit that `main` has moved past. Snapshots are unsigned, and Central
+deletes them after about 90 days. Modules with `skipPublishing` stay out, as in a release.
+
+**Fix:** add this job beside `build`, pinned like it. It uses the secrets `CENTRAL_TOKEN_USERNAME`
+and `CENTRAL_TOKEN_PASSWORD`.
+
+```yaml
+  snapshot:
+    needs: build
+    uses: jwcarman/.github/.github/workflows/maven-snapshot.yml@<sha> # <version>
+    permissions:
+      contents: read
+    secrets: inherit
+```
+
+A project that depends on a snapshot adds the repository, for snapshots only:
+
+```xml
+<repository>
+    <id>central-portal-snapshots</id>
+    <url>https://central.sonatype.com/repository/maven-snapshots/</url>
+    <releases><enabled>false</enabled></releases>
+    <snapshots><enabled>true</enabled></snapshots>
+</repository>
+```
+
+**Check:**
+
+```sh
+uses_shared maven-snapshot.yml && exit 0
+exit 3
+```
+
 ## api-docs-workflow
 
 **What:** `.github/workflows/api-docs.yml` calls the shared `api-docs.yml` on each release.

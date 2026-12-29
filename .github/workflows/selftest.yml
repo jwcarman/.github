@@ -42,11 +42,11 @@ jobs:
     - name: Require the same step in every job that runs Maven
       run: |
         step='.jobs[].steps[] | select(.name == "Retry the Maven wrapper'"'"'s download") | .run'
-        for w in maven-ci mutation maven-publish api-docs; do
+        for w in maven-ci mutation maven-publish maven-snapshot api-docs; do
           yq -r "$step" ".github/workflows/$w.yml"
         done > steps.txt
         cat steps.txt
-        [ "$(wc -l < steps.txt)" -eq 5 ]
+        [ "$(wc -l < steps.txt)" -eq 6 ]
         [ "$(sort -u steps.txt | wc -l)" -eq 1 ]
 
     - name: Download Maven through a throttling server
@@ -145,6 +145,24 @@ jobs:
     with:
       working-directory: fixtures/single
       tag: 'v1.0.0'
+      dry-run: true
+
+  # A snapshot build of each fixture, everything but the deploy.
+  snapshot-single:
+    uses: ./.github/workflows/maven-snapshot.yml
+    permissions:
+      contents: read
+    with:
+      working-directory: fixtures/single
+      java-version: '21'
+      dry-run: true
+
+  snapshot-multi:
+    uses: ./.github/workflows/maven-snapshot.yml
+    permissions:
+      contents: read
+    with:
+      working-directory: fixtures/multi
       dry-run: true
 
   codeql:

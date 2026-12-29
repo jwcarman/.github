@@ -1,0 +1,165 @@
+#
+# Copyright © 2026 James Carman
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+#
+
+# Publishes a library's -SNAPSHOT build to Maven Central's snapshot repository,
+# https://central.sonatype.com/repository/maven-snapshots/, through the Central publishing plugin in
+# oss-parent's `release` profile, which sends snapshots there by default. Central checks nothing
+# about a snapshot, overwrites it with the next one, and deletes it after about 90 days, so it goes
+# out unsigned, with its sources but no Javadoc or SBOM.
+#
+# It runs no tests. A library calls it from its CI workflow, in a job that needs the build:
+#
+#   snapshot:
+#     needs: build
+#     uses: jwcarman/.github/.github/workflows/maven-snapshot.yml@<sha> # <version>
+#     permissions:
+#       contents: read
+#     secrets: inherit
+#
+# It does nothing on a pull request or a branch other than main, for a version that is not a
+# snapshot, or for a commit that main has moved past. The org.jwcarman namespace must have snapshots
+# enabled in the Central Portal.
+name: Publish a snapshot to Maven Central
+
+on:
+  workflow_call:
+    inputs:
+      java-version:
+        description: 'The JDK to build with'
+        type: string
+        default: '25'
+      setup-command:
+        description: 'A shell command run before the build, such as installing a tool it needs'
+        type: string
+        default: ''
+      working-directory:
+        description: 'Where the Maven project is, relative to the repository root'
+        type: string
+        default: '.'
+      dry-run:
+        description: 'Build what would be published, on any branch, without deploying it'
+        type: boolean
+        default: false
+    secrets:
+      CENTRAL_TOKEN_USERNAME:
+        required: false
+      CENTRAL_TOKEN_PASSWORD:
+        required: false
+
+permissions:
+  contents: read
+
+# Maven Central throttles GitHub's shared runners with HTTP 429, and Maven retries a 429 only three
+# times by default. These give it more room. Maven 3.9 (resolver 1.9) and Maven 3.10 (resolver 2)
+# name the settings differently, and each ignores the other's.
+env:
+  MAVEN_ARGS: >-
+    -Daether.connector.http.retryHandler.count=10
+    -Daether.connector.http.retryHandler.interval=10000
+    -Daether.connector.http.retryHandler.intervalMax=60000
+    -Daether.transport.http.retryHandler.count=10
+    -Daether.transport.http.retryHandler.interval=10000
+    -Daether.transport.http.retryHandler.intervalMax=60000
+
+jobs:
+  snapshot:
+    if: inputs.dry-run || (github.event_name != 'pull_request' && github.ref == 'refs/heads/main')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    # One deploy at a time. A running one is never cancelled, since half a multi-module snapshot is
+    # worse than an old one; of those waiting, GitHub keeps the newest.
+    concurrency:
+      group: maven-snapshot-${{ github.ref }}-${{ inputs.working-directory }}
+      cancel-in-progress: false
+    defaults:
+      run:
+        working-directory: ${{ inputs.working-directory }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Java only: no Central credentials yet. Those are set up last, after the caller's own setup
+      # command.
+      - name: Set up Java
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          java-version: ${{ inputs.java-version }}
+          distribution: 'liberica'
+          # No cache: what is published is built from Central, not from a cache another workflow wrote
+
+      # The Maven wrapper downloads Maven itself with wget, before MAVEN_ARGS can apply, and wget
+      # gives up on the first HTTP 429. It waits a second longer before each retry, up to waitretry.
+      - name: Retry the Maven wrapper's download
+        run: printf '%s\n' 'tries = 15' 'waitretry = 30' 'retry_on_http_error = 429,500,502,503,504' >> ~/.wgetrc
+
+      # Builds can finish out of order, and a run can be re-run later: an older commit must not
+      # replace a newer one's snapshot. The newer commit publishes its own.
+      - name: Decide whether there is a snapshot to publish
+        id: scope
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DRY_RUN: ${{ inputs.dry-run }}
+        run: |
+          version=$(./mvnw -B -q -N help:evaluate -Dexpression=project.version -DforceStdout)
+          tip=$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)
+          publish=true
+          if [[ "$version" != *-SNAPSHOT ]]; then
+            echo "::notice::'$version' is not a snapshot: nothing to publish"
+            publish=false
+          elif [ "$DRY_RUN" != "true" ] && [ "$tip" != "$GITHUB_SHA" ]; then
+            echo "::notice::main has moved on to $tip, which publishes its own snapshot"
+            publish=false
+          fi
+          echo "$version at $GITHUB_SHA: publish=$publish"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "publish=$publish" >> "$GITHUB_OUTPUT"
+
+      - name: Set up the build environment
+        if: steps.scope.outputs.publish == 'true' && inputs.setup-command != ''
+        env:
+          SETUP_COMMAND: ${{ inputs.setup-command }}
+        run: bash -c "$SETUP_COMMAND"
+
+      # Only now: Central credentials (settings.xml, filled from env in the publish step).
+      - name: Set up Maven Central Repository
+        if: steps.scope.outputs.publish == 'true' && !inputs.dry-run
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          java-version: ${{ inputs.java-version }}
+          distribution: 'liberica'
+          server-id: central
+          server-username: MAVEN_USERNAME
+          server-password: MAVEN_PASSWORD
+          # Maven 3.10 sends a server's credentials only to hosts declared for its id, and `central`
+          # is where Maven downloads from. Maven 3.9 ignores this, with a warning.
+          mvn-server-repository-origins: |
+            central:https://central.sonatype.com
+
+      # A dry run stops before the deploy. No test runs while the credentials are present;
+      # -DskipTests alone would still run the integration tests.
+      - name: Publish the snapshot
+        if: steps.scope.outputs.publish == 'true'
+        env:
+          PHASE: ${{ inputs.dry-run && 'verify' || 'deploy' }}
+          VERSION: ${{ steps.scope.outputs.version }}
+          MAVEN_USERNAME: ${{ secrets.CENTRAL_TOKEN_USERNAME }}
+          MAVEN_PASSWORD: ${{ secrets.CENTRAL_TOKEN_PASSWORD }}
+        run: |
+          ./mvnw -P release --batch-mode clean "$PHASE" -DskipTests -DskipITs \
+            -Dgpg.skip -Dcyclonedx.skip -Dmaven.javadoc.skip
+          echo "Snapshot \`$VERSION\` of $GITHUB_SHA: $PHASE" >> "$GITHUB_STEP_SUMMARY"
