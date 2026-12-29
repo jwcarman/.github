@@ -14,3 +14,8 @@ updates:
     commit-message:
       prefix: "deps"
       include: "scope"
+    groups:
+      # CodeQL's init and analyze steps fail unless they run the same version
+      codeql-action:
+        patterns:
+          - "github/codeql-action/*"
