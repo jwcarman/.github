@@ -3,7 +3,7 @@
 What every one of James Carman's open-source Java libraries has, why, and how to check it. It
 covers the libraries the `jwcarman` account owns and publishes to Maven Central: accent,
 bolt-spring-boot, bulla, codec, continuum, jpa-utils, methodical, migratory, mimeo, nessy, occlude,
-odyssey, specular, substrate, who, and oss-parent itself. The Callibrity repositories (mocapi,
+odyssey, specular, substrate, varve, who, and oss-parent itself. The Callibrity repositories (mocapi,
 ripcurl) are out of scope.
 
 Where this came from: the standard was extracted from Bulla (jwcarman/bulla), the best-structured of
@@ -518,7 +518,7 @@ no `v` prefix.
 
 **Layer:** skill.
 
-**Fix:** create it with an `## [Unreleased]` section.
+**Fix:** copy the skill's `templates/CHANGELOG.md`, filled in.
 
 **Check:**
 
@@ -569,7 +569,10 @@ with getting started, guides and the API docs.
 
 **Layer:** skill.
 
-**Fix:** scaffold `mkdocs.yml` and `docs/index.md` from an existing library's.
+**Fix:** copy the skill's `templates/mkdocs.yml`, `templates/docs-index.md` (to `docs/index.md`) and
+`templates/docs-requirements.in` (to `docs/requirements.in`), filled in, and generate
+`docs/requirements.txt` with the command at the top of `requirements.in`. Turn on GitHub Pages with
+GitHub Actions as its source (the repository's Settings, Pages), or the docs workflow cannot deploy.
 
 **Check:**
 
@@ -629,6 +632,29 @@ grep -q '^site_url: .*/$' mkdocs.yml && grep -q '^site_description: .' mkdocs.ym
 [ "$(od -An -tx1 -j16 -N8 "$png" | tr -d ' \n')" = 000004b000000276 ] || exit 2
 ```
 
+## site-analytics
+
+**What:** every page of the docs site carries the Cloudflare Web Analytics counter of jwcarman.org. The
+shared `docs/overrides/main.html` writes it, so a site that has the current copy has the counter.
+
+**Why:** page views show which docs people read. One token covers every site under jwcarman.org, and it
+is public, since every page carries it. The counter sets no cookies.
+
+**Layer:** skill.
+
+**Fix:** copy this repo's `docs/overrides/main.html`, and in `mkdocs.yml` set
+`custom_dir: docs/overrides` under `theme:` and add `overrides/` to `exclude_docs`.
+
+**Check:**
+
+```sh
+f=docs/overrides/main.html
+[ -f mkdocs.yml ] || exit 3
+[ -f "$f" ] || exit 1
+grep -Eq '^  custom_dir: docs/overrides/?$' mkdocs.yml || exit 2
+canonical "$f" | cmp -s - "$f" || exit 2
+```
+
 ## repo-settings
 
 **What:**
@@ -683,7 +709,8 @@ The BOM is listed before the modules that read its flattened POM.
 
 **Layer:** skill.
 
-**Fix:** follow who's `who-bom/pom.xml`.
+**Fix:** copy the skill's `templates/bom-pom.xml` to `<lib>-bom/pom.xml`, filled in, with one entry for
+each published module.
 
 **Check:**
 
