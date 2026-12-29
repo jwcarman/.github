@@ -143,8 +143,8 @@ jobs:
           java-version: ${{ inputs.java-version }}
           distribution: 'liberica'
           server-id: central
-          server-username: MAVEN_USERNAME
-          server-password: MAVEN_PASSWORD
+          server-username-env-var: MAVEN_USERNAME
+          server-password-env-var: MAVEN_PASSWORD
           # Maven 3.10 sends a server's credentials only to hosts declared for its id, and `central`
           # is where Maven downloads from. Maven 3.9 ignores this, with a warning.
           mvn-server-repository-origins: |
