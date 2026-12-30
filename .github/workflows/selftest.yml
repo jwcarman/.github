@@ -72,6 +72,36 @@ jobs:
         (cd fixtures/single && ./mvnw -v)
         kill "$server"
 
+  # The step that refuses a release that needs a snapshot, taken from maven-publish.yml as it is.
+  # The dry runs below show that it lets a clean release through.
+  release-needs-snapshot:
+    runs-on: ubuntu-latest
+    steps:
+    - name: Checkout Code
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+    - name: Require a refusal for each kind of snapshot
+      working-directory: fixtures/single
+      run: |
+        yq -r '.jobs.publish.steps[] | select(.name == "Refuse a release that needs a snapshot") | .run' \
+          ../../.github/workflows/maven-publish.yml > "$RUNNER_TEMP/step.sh"
+        ./mvnw -B -q versions:set -DnewVersion=1.0.0 -DgenerateBackupPoms=false
+        bash -e "$RUNNER_TEMP/step.sh"
+        cp pom.xml "$RUNNER_TEMP/clean.xml"
+        refuses() {
+          sed -E "s|<$1>[^<]*</$1>|<$1>$2</$1>|" "$RUNNER_TEMP/clean.xml" > pom.xml
+          grep -q "<$1>$2</$1>" pom.xml
+          if bash -e "$RUNNER_TEMP/step.sh" > out.txt; then
+            echo "::error::$1 at $2 was let through"
+            exit 1
+          fi
+          cat out.txt
+          grep -q 'the release needs the snapshots above' out.txt
+        }
+        refuses junit.version 9.9.9-SNAPSHOT
+        refuses junit.version 9.9.9-20261229.173855-1
+        refuses surefire.plugin.version 9.9.9-SNAPSHOT
+
   build-single:
     uses: ./.github/workflows/maven-ci.yml
     # a called workflow gets no more than its caller grants: maven-ci's build job asks for an

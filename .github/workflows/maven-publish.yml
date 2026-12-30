@@ -164,6 +164,18 @@ jobs:
           RELEASE_TAG: ${{ inputs.tag }}
         run: ./mvnw -B versions:set -DnewVersion="$RELEASE_TAG" -DgenerateBackupPoms=false
 
+      # A release can't be changed, and Central deletes snapshots after about 90 days: a release that
+      # needs one would stop resolving. The effective POMs hold every module's parent, dependencies
+      # and plugins with their final versions. A pinned snapshot has a timestamp for its suffix.
+      - name: Refuse a release that needs a snapshot
+        run: |
+          poms=$(mktemp)
+          ./mvnw -B -q -P release help:effective-pom -Doutput="$poms"
+          if grep -E -B2 '<version>[^<]*-(SNAPSHOT|[0-9]{8}\.[0-9]{6}-[0-9]+)</version>' "$poms"; then
+            echo "::error::the release needs the snapshots above; move to released versions first"
+            exit 1
+          fi
+
       - name: Set up the build environment
         if: inputs.setup-command != ''
         env:

@@ -200,6 +200,9 @@ provenance attached to every GitHub release.
 CI, has not passed. Cut a release from a commit that was pushed to main as the newest one, and wait
 for its CI; if the release came too early, re-run the publish job once CI is green.
 
+**It refuses a release that needs a snapshot**, as its parent, a dependency or a plugin, pinned to a
+timestamp or not: Central deletes snapshots after about 90 days, and a release can't be changed.
+
 **Lands with oss-parent.** The shared publish collects each module's `*-cyclonedx.json`, the name
 oss-parent's `release` profile gives the SBOM; a library's own older CycloneDX setup (writing
 `target/bom.json`) fails with "no release files found". Switch both items in one change.
@@ -608,7 +611,8 @@ an agent needs to use the library correctly.
 ## docs-site
 
 **What:** an MkDocs Material site (`mkdocs.yml`, `docs/`) at `https://jwcarman.org/<lib>/`
-with getting started, guides and the API docs.
+with getting started, guides and the API docs. The shared `docs.yml` installs what
+`docs/requirements.txt` lists, and `exclude_docs` in `mkdocs.yml` keeps that file off the site.
 
 **Why:** the README stays short and the docs have room to explain.
 
@@ -623,6 +627,8 @@ GitHub Actions as its source (the repository's Settings, Pages), or the docs wor
 
 ```sh
 [ -f mkdocs.yml ] || exit 1
+[ -f docs/requirements.in ] && [ -f docs/requirements.txt ] || exit 2
+grep -qE '^ +/requirements\.\*' mkdocs.yml || exit 2
 ```
 
 ## docs-theme
