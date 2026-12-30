@@ -102,6 +102,35 @@ jobs:
         refuses junit.version 9.9.9-20261229.173855-1
         refuses surefire.plugin.version 9.9.9-SNAPSHOT
 
+  # The step that decides whether to publish a snapshot, taken from maven-snapshot.yml as it is and
+  # run with stand-ins for Maven and GitHub.
+  snapshot-decision:
+    needs: build-single
+    runs-on: ubuntu-latest
+    steps:
+    - name: Checkout Code
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+    - name: Require the CI build to say whether only docs changed
+      env:
+        DOCS_ONLY: ${{ needs.build-single.outputs.docs-only }}
+      run: |
+        [ "$DOCS_ONLY" = false ]
+
+    - name: Require both workflows to tell docs from code alike
+      run: |
+        for w in maven-ci maven-snapshot; do
+          grep -E '^ +code\+?=' ".github/workflows/$w.yml" | sed -E 's/^ +//' > "$RUNNER_TEMP/$w.txt"
+          [ "$(wc -l < "$RUNNER_TEMP/$w.txt")" -eq 2 ]
+        done
+        diff "$RUNNER_TEMP/maven-ci.txt" "$RUNNER_TEMP/maven-snapshot.txt"
+
+    - name: Require the right decision in each case
+      run: |
+        yq -r '.jobs.snapshot.steps[] | select(.id == "scope") | .run' \
+          .github/workflows/maven-snapshot.yml > "$RUNNER_TEMP/decide.sh"
+        bash fixtures/snapshot-decision/test.sh "$RUNNER_TEMP/decide.sh"
+
   build-single:
     uses: ./.github/workflows/maven-ci.yml
     # a called workflow gets no more than its caller grants: maven-ci's build job asks for an

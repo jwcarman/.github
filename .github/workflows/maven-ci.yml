@@ -45,6 +45,10 @@ on:
         description: 'Skip the build when only docs changed. Not for a library whose build reads its docs'
         type: boolean
         default: false
+    outputs:
+      docs-only:
+        description: "'true' when the build was skipped because only docs changed (see skip-docs-only)"
+        value: ${{ jobs.scope.outputs.docs-only }}
 
 permissions:
   contents: read
@@ -80,6 +84,7 @@ jobs:
 
     # Docs are docs/, the Markdown files, and what configures the docs site or describes the
     # library to agents. Whatever is under a src directory is code: it may be test data.
+    # maven-snapshot.yml tells docs from code with the same two lines.
     - name: Look for changes other than docs
       id: scope
       env:
