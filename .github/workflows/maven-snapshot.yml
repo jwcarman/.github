@@ -24,14 +24,16 @@
 #
 #   snapshot:
 #     needs: build
+#     if: needs.build.outputs.docs-only != 'true'
 #     uses: jwcarman/.github/.github/workflows/maven-snapshot.yml@<sha> # <version>
 #     permissions:
 #       contents: read
 #     secrets: inherit
 #
 # It does nothing on a pull request or a branch other than main, for a version that is not a
-# snapshot, or for a commit that main has moved past. The org.jwcarman namespace must have snapshots
-# enabled in the Central Portal.
+# snapshot, or for a commit that main has moved past with more than docs. The `if` matters to a
+# library that sets maven-ci's `skip-docs-only`: a push of docs alone publishes nothing. The
+# org.jwcarman namespace must have snapshots enabled in the Central Portal.
 name: Publish a snapshot to Maven Central
 
 on:
@@ -108,13 +110,24 @@ jobs:
         run: printf '%s\n' 'tries = 15' 'waitretry = 30' 'retry_on_http_error = 429,500,502,503,504' >> ~/.wgetrc
 
       # Builds can finish out of order, and a run can be re-run later: an older commit must not
-      # replace a newer one's snapshot. The newer commit publishes its own.
+      # replace a newer one's snapshot. The newer commit publishes its own, unless it changed only
+      # docs: then its snapshot may be skipped, and this commit, with the same code, still publishes.
+      # The two lines that set `code` are maven-ci.yml's. The API lists at most 300 changed files.
       - name: Decide whether there is a snapshot to publish
         id: scope
         env:
           GH_TOKEN: ${{ github.token }}
           DRY_RUN: ${{ inputs.dry-run }}
         run: |
+          only_docs_since() {
+            local comparison changed code
+            comparison=$(gh api "repos/$GITHUB_REPOSITORY/compare/$GITHUB_SHA...$1") || exit 1
+            jq -e '.status == "ahead" and (.files | length < 300)' <<< "$comparison" > /dev/null || return 1
+            changed=$(jq -r '.files[] | .filename, .previous_filename // empty' <<< "$comparison")
+            code=$(grep -E '(^|/)src/' <<< "$changed" || true)
+            code+=$(grep -vE '^docs/|\.md$|^(mkdocs\.yml|llms\.txt|context7\.json)$' <<< "$changed" || true)
+            [ -z "$code" ]
+          }
           version=$(./mvnw -B -q -N help:evaluate -Dexpression=project.version -DforceStdout)
           tip=$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)
           publish=true
@@ -122,8 +135,12 @@ jobs:
             echo "::notice::'$version' is not a snapshot: nothing to publish"
             publish=false
           elif [ "$DRY_RUN" != "true" ] && [ "$tip" != "$GITHUB_SHA" ]; then
-            echo "::notice::main has moved on to $tip, which publishes its own snapshot"
-            publish=false
+            if only_docs_since "$tip"; then
+              echo "main has moved on to $tip, with nothing but docs"
+            else
+              echo "::notice::main has moved on to $tip, which publishes its own snapshot"
+              publish=false
+            fi
           fi
           echo "$version at $GITHUB_SHA: publish=$publish"
           echo "version=$version" >> "$GITHUB_OUTPUT"

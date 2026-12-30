@@ -235,7 +235,8 @@ on Maven Central are permanent, and Central limits how many files a namespace pu
 **Layer:** reusable-workflow (with oss-parent's `release` profile).
 
 **When it publishes:** on a push to `main`, once `build` has passed, if the version ends in
-`-SNAPSHOT`. It skips a commit that `main` has moved past. Snapshots are unsigned, and Central
+`-SNAPSHOT`. It skips a commit that `main` has moved past with more than docs. With
+`skip-docs-only: true` on the `build` job, a push of docs alone publishes nothing. Snapshots are unsigned, and Central
 deletes them after about 90 days. Modules with `skipPublishing` stay out, as in a release.
 
 **Fix:** add this job beside `build`, pinned like it. It uses the secrets `CENTRAL_TOKEN_USERNAME`
@@ -244,6 +245,7 @@ and `CENTRAL_TOKEN_PASSWORD`.
 ```yaml
   snapshot:
     needs: build
+    if: needs.build.outputs.docs-only != 'true'
     uses: jwcarman/.github/.github/workflows/maven-snapshot.yml@<sha> # <version>
     permissions:
       contents: read
