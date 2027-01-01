@@ -580,18 +580,33 @@ grep -q '^## \[' CHANGELOG.md || exit 2
 ## llms-txt
 
 **What:** `llms.txt` at the root: a one-paragraph summary, the Maven coordinates, and the rules
-an agent needs to use the library correctly.
+an agent needs to use the library correctly. Every page it links to, and every page in the docs
+site's menu, is also listed under `llmstxt` in `mkdocs.yml`.
 
-**Why:** coding agents read it before writing code against the library.
+**Why:** coding agents read it before writing code against the library. Only the pages listed under
+`llmstxt` get the Markdown copy that `llms.txt` links to, and a place in the site's own index; for
+the others, the link is dead.
 
 **Layer:** skill (drafted for review).
 
-**Fix:** draft from the skill's `templates/llms.txt.md`.
+**Fix:** draft from the skill's `templates/llms.txt.md`. Add a page that is missing to the
+`llmstxt` sections, with a few words on what it answers.
 
 **Check:**
 
 ```sh
 [ -f llms.txt ] || exit 1
+[ -f mkdocs.yml ] || exit 0
+# a/index.md and a.md are published at the same address
+pages() { grep -v '://' | grep -oE '[A-Za-z0-9_./*-]+\.md' | sed -E 's#(.)/index\.md$#\1.md#'; }
+listed=$(awk '/^ *- llmstxt:/ {on=1; next} on && /^[a-z_]+:/ {exit} on' mkdocs.yml | pages)
+menu=$(awk '/^nav:/ {on=1; next} on && /^[a-z_]+:/ {exit} on' mkdocs.yml | pages)
+linked=$(grep -oE 'https://jwcarman\.org/[^ )]+/index\.md' llms.txt | sed -E 's#https://jwcarman\.org/[^/]+/##' | pages)
+for page in $linked ${listed:+$menu}; do
+  for entry in $listed; do case $page in $entry) continue 2 ;; esac; done
+  echo "not listed under llmstxt: $page" >&2
+  exit 2
+done
 ```
 
 ## context7-json
@@ -606,6 +621,9 @@ skips a longer rule, and a `url` without its `public_key`, with only a line in i
 
 **Fix:** copy the skill's `templates/context7.json`, filled in. Its `public_key` belongs to the
 jwcarman account, is the same in every library, and is meant to be public. Split a rule that is too long.
+For a library that is new on Context7: merge the file first, add and claim the library there, set it to read its
+configuration from `context7.json` and not from the dashboard, and refresh it. Then compare the rules Context7
+shows with the file, since it can leave one out without an error.
 
 **Check:**
 
