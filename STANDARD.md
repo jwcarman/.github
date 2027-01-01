@@ -596,18 +596,22 @@ an agent needs to use the library correctly.
 
 ## context7-json
 
-**What:** `context7.json` at the root, claiming the library on Context7.
+**What:** `context7.json` at the root, claiming the library on Context7: `url` and `public_key` together,
+and rules of at most 255 characters each.
 
-**Why:** agents that look up documentation through Context7 get this library's current docs.
+**Why:** agents that look up documentation through Context7 get this library's current docs. Context7
+skips a longer rule, and a `url` without its `public_key`, with only a line in its parse log.
 
 **Layer:** skill.
 
-**Fix:** copy the skill's `templates/context7.json`, filled in.
+**Fix:** copy the skill's `templates/context7.json`, filled in. Its `public_key` belongs to the
+jwcarman account, is the same in every library, and is meant to be public. Split a rule that is too long.
 
 **Check:**
 
 ```sh
 [ -f context7.json ] || exit 1
+jq -e 'has("url") and has("public_key") and all(.rules[]?; length <= 255)' context7.json || exit 2
 ```
 
 ## docs-site
